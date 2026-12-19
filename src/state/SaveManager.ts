@@ -1,10 +1,14 @@
 import { CUSTOMERS_STORY_CONFIG } from '../data/CustomersStoryConfig.ts';
-import { DECOR_UPGRADES_CONFIG } from '../data/DecorUpgradesConfig.ts';
+import {
+  DECOR_UPGRADES_CONFIG,
+  USE_CUSTOM_WEBP_SPRITES
+} from '../data/DecorUpgradesConfig.ts';
 import type { SaveDataV1 } from '../types/game.ts';
-import { computeLevelFromXp } from './GameCore.ts';
+import { ACHIEVEMENTS_CONFIG, computeLevelFromXp } from './GameCore.ts';
 
 export const SAVE_STORAGE_KEY = 'tiem_an_dem_save_v1';
 export const SAVE_BACKUP_KEY = 'tiem_an_dem_save_backup_v1';
+export const SAVE_CODE_PREFIX = 'MAB1:';
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -14,6 +18,7 @@ export interface StorageLike {
 
 const VALID_UPGRADE_IDS = new Set(DECOR_UPGRADES_CONFIG.map((u) => u.id));
 const VALID_CUSTOMER_IDS = new Set(CUSTOMERS_STORY_CONFIG.map((c) => c.id));
+const VALID_ACHIEVEMENT_IDS = new Set(ACHIEVEMENTS_CONFIG.map((a) => a.id));
 
 export function computeLegacySaveChecksum(data: Omit<SaveDataV1, 'checksum'>): number {
   const payload = `${data.version}|${data.coins}|${data.xp}|${data.level}|${data.nightNumber}|${data.totalServed}|${data.perfectServed}|${data.ownedUpgrades.slice().sort().join(',')}`;
@@ -48,11 +53,15 @@ export function createDefaultSave(): SaveDataV1 {
     currentStreak: 0,
     bestStreak: 0,
     ownedUpgrades: [],
+    unlockedAchievements: [],
     customerVisits: {},
     customerPerfects: {},
     sandboxUnlockAll: false,
     audioEnabled: true,
-    ambienceEnabled: true
+    ambienceEnabled: true,
+    sfxVolume: 100,
+    ambienceVolume: 100,
+    useWebpSprites: USE_CUSTOM_WEBP_SPRITES
   };
   return {
     ...base,
@@ -101,6 +110,17 @@ export function sanitizeSaveData(raw: unknown): SaveDataV1 {
     }
   }
 
+  const unlockedAchievements: string[] = [];
+  if (Array.isArray(obj['unlockedAchievements'])) {
+    const seenAch = new Set<string>();
+    for (const item of obj['unlockedAchievements']) {
+      if (typeof item === 'string' && VALID_ACHIEVEMENT_IDS.has(item) && !seenAch.has(item)) {
+        seenAch.add(item);
+        unlockedAchievements.push(item);
+      }
+    }
+  }
+
   const customerVisits: Record<string, number> = {};
   if (obj['customerVisits'] && typeof obj['customerVisits'] === 'object') {
     const rawVisits = obj['customerVisits'] as Record<string, unknown>;
@@ -125,6 +145,10 @@ export function sanitizeSaveData(raw: unknown): SaveDataV1 {
   const sandboxUnlockAll = typeof obj['sandboxUnlockAll'] === 'boolean' ? obj['sandboxUnlockAll'] : false;
   const audioEnabled = typeof obj['audioEnabled'] === 'boolean' ? obj['audioEnabled'] : true;
   const ambienceEnabled = typeof obj['ambienceEnabled'] === 'boolean' ? obj['ambienceEnabled'] : true;
+  const sfxVolume = sanitizeInt(obj['sfxVolume'], 100, 0, 100);
+  const ambienceVolume = sanitizeInt(obj['ambienceVolume'], 100, 0, 100);
+  const useWebpSprites =
+    typeof obj['useWebpSprites'] === 'boolean' ? obj['useWebpSprites'] : USE_CUSTOM_WEBP_SPRITES;
 
   const cleanBase: Omit<SaveDataV1, 'checksum'> = {
     version: 1,
@@ -138,17 +162,115 @@ export function sanitizeSaveData(raw: unknown): SaveDataV1 {
     currentStreak,
     bestStreak,
     ownedUpgrades,
+    unlockedAchievements,
     customerVisits,
     customerPerfects,
     sandboxUnlockAll,
     audioEnabled,
-    ambienceEnabled
+    ambienceEnabled,
+    sfxVolume,
+    ambienceVolume,
+    useWebpSprites
   };
 
   return {
     ...cleanBase,
     checksum: computeSaveChecksum(cleanBase)
   };
+}
+
+interface NodeBufferCtorLike {
+  from(input: string, enc: string): { toString(enc: string): string };
+}
+
+interface GlobalWithBuffer {
+  Buffer?: NodeBufferCtorLike;
+}
+
+function encodeUtf8ToBase64(text: string): string {
+  if (typeof btoa === 'function' && typeof TextEncoder === 'function') {
+    const bytes = new TextEncoder().encode(text);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) {
+      bin += String.fromCharCode(bytes[i]!);
+    }
+    return btoa(bin);
+  }
+  const g = globalThis as unknown as GlobalWithBuffer;
+  if (g.Buffer) {
+    return g.Buffer.from(text, 'utf8').toString('base64');
+  }
+  return '';
+}
+
+function decodeBase64ToUtf8(b64: string): string | null {
+  try {
+    if (typeof atob === 'function' && typeof TextDecoder === 'function') {
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) {
+        bytes[i] = bin.charCodeAt(i);
+      }
+      return new TextDecoder().decode(bytes);
+    }
+    const g = globalThis as unknown as GlobalWithBuffer;
+    if (g.Buffer) {
+      return g.Buffer.from(b64, 'base64').toString('utf8');
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function verifySaveJsonString(jsonStr: string | null): SaveDataV1 | null {
+  if (!jsonStr) return null;
+  try {
+    const parsed: unknown = JSON.parse(jsonStr);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const rec = parsed as Record<string, unknown>;
+    const sanitized = sanitizeSaveData(parsed);
+
+    // Kiểm tra chữ ký checksum (hỗ trợ nâng cấp mượt từ bản lưu v1.3 trước đó, vẫn chặn giả mạo/hỏng)
+    if (typeof rec['checksum'] === 'number' && Number.isFinite(rec['checksum'])) {
+      const rawLevel = typeof rec['level'] === 'number' ? rec['level'] : sanitized.level;
+      const candidateBase: Omit<SaveDataV1, 'checksum'> = {
+        ...sanitized,
+        level: Math.floor(rawLevel)
+      };
+      const storedSum = rec['checksum'] >>> 0;
+      const expected = computeSaveChecksum(candidateBase);
+      const expectedLegacy = computeLegacySaveChecksum(candidateBase);
+      if (storedSum !== expected && storedSum !== expectedLegacy) {
+        return null;
+      }
+    } else {
+      return null;
+    }
+    return sanitized;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Xuất chuỗi mã lưu an toàn có checksum để chuyển tiến trình quán giữa điện thoại & PC
+ */
+export function exportSaveCode(data: SaveDataV1): string {
+  const clean = sanitizeSaveData(data);
+  return `${SAVE_CODE_PREFIX}${encodeUtf8ToBase64(JSON.stringify(clean))}`;
+}
+
+/**
+ * Giải mã & xác thực checksum chuỗi mã lưu; trả về null nếu chuỗi hỏng hoặc bị giả mạo
+ */
+export function importSaveCode(code: string): SaveDataV1 | null {
+  const trimmed = code.trim();
+  if (!trimmed.startsWith(SAVE_CODE_PREFIX)) return null;
+  const payload = trimmed.slice(SAVE_CODE_PREFIX.length).replace(/\s+/g, '');
+  if (!payload) return null;
+  const jsonStr = decodeBase64ToUtf8(payload);
+  return verifySaveJsonString(jsonStr);
 }
 
 export class SaveManager {
@@ -178,33 +300,7 @@ export class SaveManager {
   }
 
   private tryParseAndVerify(jsonStr: string | null): SaveDataV1 | null {
-    if (!jsonStr) return null;
-    try {
-      const parsed: unknown = JSON.parse(jsonStr);
-      if (!parsed || typeof parsed !== 'object') return null;
-      const rec = parsed as Record<string, unknown>;
-      const sanitized = sanitizeSaveData(parsed);
-
-      // Kiểm tra chữ ký checksum (hỗ trợ nâng cấp mượt từ bản lưu v1.3 trước đó, vẫn chặn giả mạo/hỏng)
-      if (typeof rec['checksum'] === 'number' && Number.isFinite(rec['checksum'])) {
-        const rawLevel = typeof rec['level'] === 'number' ? rec['level'] : sanitized.level;
-        const candidateBase: Omit<SaveDataV1, 'checksum'> = {
-          ...sanitized,
-          level: Math.floor(rawLevel)
-        };
-        const storedSum = rec['checksum'] >>> 0;
-        const expected = computeSaveChecksum(candidateBase);
-        const expectedLegacy = computeLegacySaveChecksum(candidateBase);
-        if (storedSum !== expected && storedSum !== expectedLegacy) {
-          return null;
-        }
-      } else {
-        return null;
-      }
-      return sanitized;
-    } catch {
-      return null;
-    }
+    return verifySaveJsonString(jsonStr);
   }
 
   public load(): SaveDataV1 {

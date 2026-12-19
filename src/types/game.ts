@@ -90,6 +90,7 @@ export interface CustomerOrder {
   customerId: string;
   items: RequestedDish[];
   isCombo: boolean;
+  isVip?: boolean;
   maxPatienceSec: number;
   remainingPatienceSec: number;
   greetingLine: string;
@@ -97,6 +98,26 @@ export interface CustomerOrder {
 
 export type HeatStatus = 'raw' | 'golden' | 'burnt';
 export type CustomerMood = 'eager' | 'waiting' | 'impatient' | 'happy' | 'disappointed';
+export type NightQuestKind = 'perfect_orders' | 'combo_orders' | 'golden_heat' | 'streak_reach' | 'fast_serve';
+
+export interface NightQuest {
+  id: string;
+  kind: NightQuestKind;
+  title: string;
+  target: number;
+  progress: number;
+  rewardCoins: number;
+  rewardXp: number;
+  claimed: boolean;
+}
+
+export interface AchievementDef {
+  id: string;
+  title: string;
+  description: string;
+  rewardCoins: number;
+  icon: string;
+}
 
 export interface EvaluationResult {
   accuracyScore: number; // 0..100
@@ -109,6 +130,7 @@ export interface EvaluationResult {
   earnedCoins: number;
   tipCoins: number;
   comboBonusCoins: number;
+  vipBonusCoins: number;
   earnedXp: number;
   feedbackText: string;
 }
@@ -158,10 +180,14 @@ export interface SaveDataV1 {
   currentStreak: number;
   bestStreak: number;
   ownedUpgrades: string[];
+  unlockedAchievements: string[];
   customerVisits: Record<string, number>;
   customerPerfects: Record<string, number>;
   sandboxUnlockAll: boolean;
   audioEnabled: boolean;
   ambienceEnabled: boolean;
+  sfxVolume: number;
+  ambienceVolume: number;
+  useWebpSprites: boolean;
   checksum: number;
 }

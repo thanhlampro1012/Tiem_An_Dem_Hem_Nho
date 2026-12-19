@@ -32,3 +32,20 @@ Tài liệu ghi nhận kết quả thực thi 3 vòng kiểm thử tự động 
   1. **Bố cục chia đôi 2 cột thông minh khi xoay ngang điện thoại**: Bổ sung `@media (max-height: 540px) and (min-width: 560px)` chuyển `.workspace-split` sang bố cục 2 cột (Trái: Sân khấu 2.5D Diorama; Phải: 4 Tab Trạm + Bảng nguyên liệu + Khay Combo) giúp không bị ép hẹp vùng cuộn trên màn hình ngang.
   2. **Chống nháy thông báo & Đặt lại tiến trình an toàn**: Quản lý `clearTimeout(toastTimeoutId)`, gộp gọn thông báo khi vừa giao món vừa lên cấp, và bổ sung nút **Đặt Lại Tiến Trình Quán (xác nhận 2 chạm)** ngay trong cửa sổ Cửa Hàng để tiện kiểm thử trong Anti IDE.
   3. **Kết quả kiểm định cuối cùng trên gói ZIP phòng sạch**: **6/6 hạng mục đạt 100% PASS** (`194` biến thể món đơn phân lớp, mở Trạm 2 ở đơn thứ `6`, Trạm 3 ở đơn thứ `20`, Trạm 4 ở đơn thứ `43`, `0` lỗi cú pháp hay rò rỉ bộ nhớ).
+
+## Vòng Kiểm Định Mở Rộng v2.0 — Hoàn Thiện 12 Master Prompts (Pha 0–5), 14 Vòng Cải Thiện / Vá Lỗi & Build Thương Mại Thực Tế
+
+- **Phạm vi nâng cấp & kiểm định thực tế**:
+  - Thực thi trọn bộ 12 Master Prompts (Pha 0 → Pha 5) cùng 14 vòng lặp cải thiện, săn lỗi và vá triệt để.
+  - Nâng cấp toàn bộ **55 ảnh `.webp`** bán tả thực khử răng cưa 2x (`0.36 MB < 3.0 MB`), nối đủ **55/55** tài nguyên vào `DioramaStage.ts` và bật `USE_CUSTOM_WEBP_SPRITES = true` kèm fallback tức thì.
+  - Bổ sung Nhiệm Vụ Ca Đêm (khóa chặt theo Trạm đã mở), 6 Thành Tựu Hẻm Nhỏ, Khách VIP Cuối Ca Đêm (`x1.5` khi `>= 90%`), Cài Đặt Nhanh (đổi WebP/Canvas, thanh trượt âm lượng, Xuất/Nhập mã lưu `MAB1:`), Hướng Dẫn Nhanh 4 Trạm (`H`), PWA Service Worker `v2` (`Network-First` HTML + `Cache-First` Assets) và workflow CI/CD GitHub Pages `.github/workflows/deploy-pages.yml`.
+- **Các nhóm lỗi quan trọng đã phát hiện & vá triệt để**:
+  1. **Hiển thị Retina DPR**: chuẩn hóa tọa độ logic CSS + `ctx.setTransform(dpr, 0, 0, dpr, 0, 0)` và co giãn tỷ lệ sprite theo chiều cao màn hình để tránh thu nhỏ 1/2 trên màn hình Retina và tràn khung ở chiều cao thấp `180px`.
+  2. **Zero-GC & 60/120Hz**: phân vùng vòng đệm 220 hạt (`0..129` mưa, `130..219` bếp/cảm xúc), chuẩn hóa tốc độ sinh hạt theo `dt`, loại bỏ cấp phát `Set`/object thừa trong vòng lặp `60Hz` và tự tạm dừng khi ẩn tab (`document.hidden`).
+  3. **Trình biên dịch & Kiểm định Windows**: vá `build_standalone_mvp.py` hỗ trợ khai báo `let foo: type;` và kiểu lồng ngoặc `as unknown as { ... { ... } }`; vá mã hóa UTF-8 Windows trong `verify_project.py`.
+  4. **An toàn logic gameplay & PWA**: chống thừa hưởng nhiệt khi đổi cốt nướng/chiên, mở nắp lại khi chỉnh ly đã dập, chặn phím tắt khi gõ `<input>`, tách thưởng Thành Tựu 1 lần khỏi doanh thu ca đêm x2, nâng cấp `sw.js` lên `Network-First` cho HTML và chống tràn nút HUD trên mobile `360px`.
+- **Kết quả kiểm định thực tế**:
+  - `npx tsc --noEmit`: **0 lỗi** (`strict`, `noUnusedLocals`, `noUnusedParameters`).
+  - `npx vite build`: **PASS** (`dist/index.html` ~27 kB / `7 kB` gzip, JS bundle ~130 kB / `40 kB` gzip).
+  - `python tools/verify_project.py`: **6/6 PASS (100%)** (`55/55` ảnh `.webp` khớp & nối đủ, `46` DOM IDs, `1.500` đơn giả lập, `Lv4@12`, `Lv8@38`, `Lv12@70`, VIP/Quests/Achievements/Save/AssetLoader 100%).
+

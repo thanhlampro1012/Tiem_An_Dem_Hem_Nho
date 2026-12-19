@@ -18,20 +18,68 @@ import {
   STATIONS_META
 } from '../data/RecipesConfig.ts';
 import type {
+  AchievementDef,
   CustomerOrder,
   DrinkDishSpec,
   EvaluationResult,
   FryerDishSpec,
   GrillDishSpec,
   HeatStatus,
+  NightQuest,
   NoodleDishSpec,
   NoodleToppingId,
   PreparedDish,
   RequestedDish,
+  SaveDataV1,
   StationId
 } from '../types/game.ts';
 
 export const MAX_TRAY_ITEMS = 4;
+
+export const ACHIEVEMENTS_CONFIG: readonly AchievementDef[] = [
+  {
+    id: 'first_bowl',
+    title: 'Bát Mì Đầu Tiên',
+    description: 'Phục vụ đạt chuẩn vị khách đêm đầu tiên của quán.',
+    rewardCoins: 25,
+    icon: '🍜'
+  },
+  {
+    id: 'night_owl_3',
+    title: 'Chủ Quán Thâu Đêm',
+    description: 'Giữ ánh đèn hẻm nhỏ sáng tới Đêm thứ 3.',
+    rewardCoins: 60,
+    icon: '🌙'
+  },
+  {
+    id: 'hot_streak_5',
+    title: 'Tay Bếp Thần Tốc',
+    description: 'Đạt chuỗi phục vụ hài lòng liên tiếp x5.',
+    rewardCoins: 80,
+    icon: '🔥'
+  },
+  {
+    id: 'perfectionist_10',
+    title: 'Chuẩn Vị 10/10',
+    description: 'Đạt 10 đơn hàng hoàn hảo (>= 90% độ chuẩn).',
+    rewardCoins: 100,
+    icon: '⭐'
+  },
+  {
+    id: 'cozy_decorator',
+    title: 'Hẻm Nhỏ Ấm Cúng',
+    description: 'Trang bị ít nhất 4 món Decor hoặc Thiết bị bếp.',
+    rewardCoins: 120,
+    icon: '🏮'
+  },
+  {
+    id: 'four_stations_master',
+    title: 'Bậc Thầy 4 Trạm',
+    description: 'Đạt Cấp 12 mở khóa trọn vẹn cả 4 Trạm bếp.',
+    rewardCoins: 200,
+    icon: '👑'
+  }
+];
 
 export interface UpgradeBonuses {
   tipBonusPct: number;
@@ -270,6 +318,7 @@ export function evaluateTrayAgainstOrder(
       earnedCoins: 0,
       tipCoins: 0,
       comboBonusCoins: 0,
+      vipBonusCoins: 0,
       earnedXp: 0,
       feedbackText: 'Khay đang trống! Hãy chế biến món đặt lên khay trước khi giao.'
     };
@@ -364,6 +413,7 @@ export function evaluateTrayAgainstOrder(
       earnedCoins: consolation,
       tipCoins: 0,
       comboBonusCoins: 0,
+      vipBonusCoins: 0,
       earnedXp: consolation > 0 ? 4 : 1,
       feedbackText:
         bestMatchedCount < totalRequested
@@ -384,10 +434,13 @@ export function evaluateTrayAgainstOrder(
     goldenTipBonus;
   const tipCoins = Math.round(rawTip * (1 + bonuses.tipBonusPct / 100));
   const comboBonusCoins = order.isCombo && totalRequested >= 2 ? Math.round(earnedCoins * 0.25) : 0;
-  const earnedXp = Math.round(14 + totalRequested * 9 + (accuracyScore >= 90 ? 8 : 2));
+  const vipBonusCoins = Boolean(order.isVip) && accuracyScore >= 90 ? Math.round(earnedCoins * 0.5) : 0;
+  const earnedXp = Math.round(14 + totalRequested * 9 + (accuracyScore >= 90 ? 8 : 2) + (vipBonusCoins > 0 ? 10 : 0));
 
   let feedbackText = 'Ngon vừa miệng! Khách hài lòng gật đầu.';
-  if (accuracyScore >= 92) {
+  if (vipBonusCoins > 0) {
+    feedbackText = '👑 KHÁCH VIP TÂM ĐẮC! Phục vụ xuất sắc nhận thưởng x1.5 doanh thu!';
+  } else if (accuracyScore >= 92) {
     feedbackText = order.isCombo
       ? 'COMBO HOÀN HẢO! Nóng - Giòn - Mát chuẩn vị 10/10 (+25% Thưởng Combo)!'
       : 'TUYỆT HẢO! Hương vị & độ lửa chuẩn bậc thầy quán đêm!';
@@ -404,6 +457,7 @@ export function evaluateTrayAgainstOrder(
     earnedCoins,
     tipCoins,
     comboBonusCoins,
+    vipBonusCoins,
     earnedXp,
     feedbackText
   };
@@ -492,13 +546,18 @@ export function generateCustomerOrder(
   sandboxUnlockAll: boolean,
   ownedUpgrades: readonly string[] = [],
   rng: () => number = Math.random,
-  excludeCustomerId?: string
+  excludeCustomerId?: string,
+  isVip = false
 ): CustomerOrder {
   const unlocked = getUnlockedStations(level, sandboxUnlockAll);
   const bonuses = computeUpgradeBonuses(ownedUpgrades);
-  const candidateCustomers = excludeCustomerId
-    ? CUSTOMERS_STORY_CONFIG.filter((c) => c.id !== excludeCustomerId)
+  const vipPreferredIds = new Set(['chef_kenji', 'streamer_miu', 'musician_khoa', 'office_ha']);
+  const basePool = isVip
+    ? CUSTOMERS_STORY_CONFIG.filter((c) => vipPreferredIds.has(c.id))
     : CUSTOMERS_STORY_CONFIG;
+  const candidateCustomers = excludeCustomerId
+    ? basePool.filter((c) => c.id !== excludeCustomerId)
+    : basePool;
   const customer = pickRandom(
     candidateCustomers.length > 0 ? candidateCustomers : CUSTOMERS_STORY_CONFIG,
     rng
@@ -525,12 +584,21 @@ export function generateCustomerOrder(
     shuffledStations[i] = shuffledStations[j]!;
     shuffledStations[j] = tmp;
   }
+  // Ưu tiên món thuộc trạm tủ của khách (nếu trạm đó đã mở khóa) khoảng 55% để tăng tính cá nhân hóa
+  if (unlocked.includes(customer.favoriteStation) && rng() < 0.55) {
+    const favIdx = shuffledStations.indexOf(customer.favoriteStation);
+    if (favIdx > 0) {
+      const fav = shuffledStations[favIdx]!;
+      shuffledStations[favIdx] = shuffledStations[0]!;
+      shuffledStations[0] = fav;
+    }
+  }
   for (let i = 0; i < itemCount; i++) {
     const st = shuffledStations[i % shuffledStations.length]!;
     items.push(buildRequestedDishForStation(st, rng));
   }
 
-  const extraComboTime = (itemCount - 1) * 18;
+  const extraComboTime = (itemCount - 1) * 18 + (isVip ? 8 : 0);
   const maxPatienceSec = Math.round(
     (customer.basePatienceSec + extraComboTime) * (1 + bonuses.patienceBonusPct / 100)
   );
@@ -541,8 +609,144 @@ export function generateCustomerOrder(
     customerId: customer.id,
     items,
     isCombo: itemCount >= 2,
+    isVip,
     maxPatienceSec,
     remainingPatienceSec: maxPatienceSec,
     greetingLine: pickRandom(customer.greetings, rng)
   };
+}
+
+/**
+ * Sinh 2 Nhiệm Vụ Ca Đêm phù hợp 100% với các Trạm đã mở khóa ở cấp độ hiện tại
+ */
+export function generateNightQuests(
+  level: number,
+  sandboxUnlockAll: boolean,
+  nightNumber: number,
+  rng: () => number = Math.random
+): NightQuest[] {
+  const unlocked = getUnlockedStations(level, sandboxUnlockAll);
+  const candidates: NightQuest[] = [
+    {
+      id: `q_perf_${nightNumber}`,
+      kind: 'perfect_orders',
+      title: '2 đơn Hoàn Hảo (>=90%)',
+      target: 2,
+      progress: 0,
+      rewardCoins: 35,
+      rewardXp: 24,
+      claimed: false
+    },
+    {
+      id: `q_fast_${nightNumber}`,
+      kind: 'fast_serve',
+      title: 'Giao nhanh 3 đơn (>55% kiên nhẫn)',
+      target: 3,
+      progress: 0,
+      rewardCoins: 32,
+      rewardXp: 20,
+      claimed: false
+    },
+    {
+      id: `q_streak_${nightNumber}`,
+      kind: 'streak_reach',
+      title: 'Đạt chuỗi hài lòng x3',
+      target: 3,
+      progress: 0,
+      rewardCoins: 38,
+      rewardXp: 22,
+      claimed: false
+    }
+  ];
+
+  if (unlocked.length >= 2) {
+    candidates.push({
+      id: `q_combo_${nightNumber}`,
+      kind: 'combo_orders',
+      title: '2 Khay Combo đa món',
+      target: 2,
+      progress: 0,
+      rewardCoins: 52,
+      rewardXp: 30,
+      claimed: false
+    });
+  }
+  if (unlocked.includes('grill') || unlocked.includes('fryer')) {
+    candidates.push({
+      id: `q_gold_${nightNumber}`,
+      kind: 'golden_heat',
+      title: '2 món chuẩn Golden Zone',
+      target: 2,
+      progress: 0,
+      rewardCoins: 46,
+      rewardXp: 26,
+      claimed: false
+    });
+  }
+
+  for (let i = candidates.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = candidates[i]!;
+    candidates[i] = candidates[j]!;
+    candidates[j] = tmp;
+  }
+  return candidates.slice(0, 2);
+}
+
+export interface QuestProgressEvent {
+  isPass: boolean;
+  accuracyScore: number;
+  isCombo: boolean;
+  goldenZoneHits: number;
+  patienceRatio01: number;
+  currentStreak: number;
+}
+
+export function advanceNightQuests(
+  quests: readonly NightQuest[],
+  evt: QuestProgressEvent
+): NightQuest[] {
+  const newlyCompleted: NightQuest[] = [];
+  if (!evt.isPass) return newlyCompleted;
+
+  for (const q of quests) {
+    if (q.claimed) continue;
+    if (q.kind === 'perfect_orders' && evt.accuracyScore >= 90) {
+      q.progress = Math.min(q.target, q.progress + 1);
+    } else if (q.kind === 'combo_orders' && evt.isCombo) {
+      q.progress = Math.min(q.target, q.progress + 1);
+    } else if (q.kind === 'golden_heat' && evt.goldenZoneHits > 0) {
+      q.progress = Math.min(q.target, q.progress + evt.goldenZoneHits);
+    } else if (q.kind === 'fast_serve' && evt.patienceRatio01 >= 0.55) {
+      q.progress = Math.min(q.target, q.progress + 1);
+    } else if (q.kind === 'streak_reach') {
+      q.progress = Math.min(q.target, Math.max(q.progress, evt.currentStreak));
+    }
+
+    if (q.progress >= q.target && !q.claimed) {
+      q.claimed = true;
+      newlyCompleted.push(q);
+    }
+  }
+  return newlyCompleted;
+}
+
+export function evaluateNewAchievements(save: SaveDataV1): AchievementDef[] {
+  const owned = new Set(save.unlockedAchievements);
+  const newlyUnlocked: AchievementDef[] = [];
+  for (const ach of ACHIEVEMENTS_CONFIG) {
+    if (owned.has(ach.id)) continue;
+    let met = false;
+    if (ach.id === 'first_bowl') met = save.totalServed >= 1;
+    else if (ach.id === 'night_owl_3') met = save.nightNumber >= 3;
+    else if (ach.id === 'hot_streak_5') met = save.bestStreak >= 5;
+    else if (ach.id === 'perfectionist_10') met = save.perfectServed >= 10;
+    else if (ach.id === 'cozy_decorator') met = save.ownedUpgrades.length >= 4;
+    else if (ach.id === 'four_stations_master') met = save.level >= 12;
+
+    if (met) {
+      newlyUnlocked.push(ach);
+    }
+  }
+  return newlyUnlocked;
 }

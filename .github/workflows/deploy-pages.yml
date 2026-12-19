@@ -1,0 +1,71 @@
+name: Build, Verify & Deploy GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build_and_verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Python Pillow for WebP verification
+        run: pip install pillow
+
+      - name: Install Node dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Strict TypeScript check
+        run: npx tsc --noEmit
+
+      - name: Build Vite production bundle
+        run: npx vite build
+
+      - name: Build standalone MVP & run full verification suite
+        run: |
+          python3 tools/build_standalone_mvp.py
+          python3 tools/verify_project.py
+
+      - name: Include PLAY_NOW_MVP.html in Pages artifact
+        run: cp PLAY_NOW_MVP.html dist/PLAY_NOW_MVP.html
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build_and_verify
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

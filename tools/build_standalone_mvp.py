@@ -296,6 +296,29 @@ def erase_function_signatures(code: str) -> str:
     return "".join(out)
 
 
+def strip_as_unknown_casts(seg: str) -> str:
+    """Xóa sạch mọi biểu thức `as unknown as { ... }` kể cả kiểu object lồng nhiều tầng ngoặc."""
+    out: list[str] = []
+    pos = 0
+    pat = re.compile(r"\s+as\s+unknown\s+as\s+\{")
+    while True:
+        m = pat.search(seg, pos)
+        if not m:
+            out.append(seg[pos:])
+            break
+        out.append(seg[pos : m.start()])
+        i = m.end()
+        depth = 1
+        while i < len(seg) and depth > 0:
+            if seg[i] == "{":
+                depth += 1
+            elif seg[i] == "}":
+                depth -= 1
+            i += 1
+        pos = i
+    return "".join(out)
+
+
 def strip_typescript_types(ts_code: str, strip_imports_exports: bool = False) -> str:
     code = ts_code
 
@@ -376,7 +399,7 @@ def strip_typescript_types(ts_code: str, strip_imports_exports: bool = False) ->
     for idx in range(0, len(parts), 2):
         seg = parts[idx]
         seg = re.sub(r"([A-Za-z0-9_\]\)])!(?![=])", r"\1", seg)
-        seg = re.sub(r"\s+as\s+unknown\s+as\s+\{[^}]+\}", "", seg)
+        seg = strip_as_unknown_casts(seg)
         seg = re.sub(
             r"\s+as\s+(?:readonly\s+)?[A-Za-z_][A-Za-z0-9_<>,\s\[\]\|'\"&]*(?=[;\),\n\]\}])",
             "",

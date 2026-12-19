@@ -1,5 +1,5 @@
-/* Offline-first PWA Service Worker for Tiệm Ăn Đêm Hẻm Nhỏ */
-const CACHE_NAME = 'midnight-alley-bistro-v1';
+/* Offline-first PWA Service Worker for Tiệm Ăn Đêm Hẻm Nhỏ (v2: Network-First HTML + Cache-First Assets) */
+const CACHE_NAME = 'midnight-alley-bistro-v2';
 const CORE_ASSETS = ['./', './index.html', './manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
@@ -19,10 +19,18 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
-  event.respondWith(
-    caches.match(event.request).then((cached) => {
-      if (cached) return cached;
-      return fetch(event.request)
+  const reqUrl = new URL(event.request.url);
+  if (reqUrl.origin !== self.location.origin) return;
+
+  const isHtmlNav =
+    event.request.mode === 'navigate' ||
+    reqUrl.pathname.endsWith('/') ||
+    reqUrl.pathname.endsWith('.html');
+
+  // Network-First cho trang HTML để luôn nhận bản cập nhật mới nhất, tự fallback cache khi mất mạng
+  if (isHtmlNav) {
+    event.respondWith(
+      fetch(event.request)
         .then((res) => {
           if (res && res.status === 200 && res.type === 'basic') {
             const copy = res.clone();
@@ -30,7 +38,22 @@ self.addEventListener('fetch', (event) => {
           }
           return res;
         })
-        .catch(() => caches.match('./index.html'));
+        .catch(() => caches.match(event.request).then((c) => c || caches.match('./index.html')))
+    );
+    return;
+  }
+
+  // Cache-First cho tài nguyên tĩnh (.webp, JS đã gắn hash, manifest)
+  event.respondWith(
+    caches.match(event.request).then((cached) => {
+      if (cached) return cached;
+      return fetch(event.request).then((res) => {
+        if (res && res.status === 200 && res.type === 'basic') {
+          const copy = res.clone();
+          void caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+        }
+        return res;
+      });
     })
   );
 });

@@ -11,12 +11,16 @@ import assert from 'node:assert/strict';
 import { AssetLoader } from './.compiled_esm/data/AssetManifest.mjs';
 import { countTotalUniqueDishVariants } from './.compiled_esm/data/RecipesConfig.mjs';
 import {
+  ACHIEVEMENTS_CONFIG,
+  advanceNightQuests,
   clampDeltaTime,
   computeLevelFromXp,
   computeUpgradeBonuses,
   evaluateHeatQuality,
+  evaluateNewAchievements,
   evaluateTrayAgainstOrder,
   generateCustomerOrder,
+  generateNightQuests,
   getUnlockedStations,
   stepFryerHeat,
   stepGrillHeat
@@ -27,6 +31,8 @@ import {
   SaveManager,
   computeLegacySaveChecksum,
   createDefaultSave,
+  exportSaveCode,
+  importSaveCode,
   sanitizeSaveData
 } from './.compiled_esm/state/SaveManager.mjs';
 import { StationWorkspace } from './.compiled_esm/stations/StationControllers.mjs';
@@ -327,6 +333,31 @@ function runHeadlessAudit() {
   assert.deepEqual(dirty.ownedUpgrades, ['lantern_silk']);
   assert.equal(dirty.customerPerfects.guard_minh, 2);
   assert.equal('ghost_user' in dirty.customerVisits, false);
+  assert.equal(dirty.sfxVolume, 100);
+  assert.equal(dirty.ambienceVolume, 100);
+
+  // Kiểm tra Xuất / Nhập Mã Lưu MAB1 (chống sửa trộm & chịu khoảng trắng/xuống dòng khi dán từ chat)
+  const sampleSave = sanitizeSaveData({
+    ...createDefaultSave(),
+    coins: 1234,
+    xp: 600,
+    nightNumber: 5,
+    sfxVolume: 65,
+    ambienceVolume: 40,
+    useWebpSprites: false,
+    ownedUpgrades: ['lantern_silk', 'lofi_radio']
+  });
+  const exported = exportSaveCode(sampleSave);
+  assert.ok(exported.startsWith('MAB1:'), 'Mã lưu xuất ra phải có tiền tố MAB1:');
+  const wrappedCode = exported.slice(0, 20) + '\n  ' + exported.slice(20);
+  const restored = importSaveCode(wrappedCode);
+  assert.ok(restored !== null, 'Phải khôi phục thành công mã lưu kể cả khi bị ngắt dòng');
+  assert.equal(restored.coins, 1234);
+  assert.equal(restored.sfxVolume, 65);
+  assert.equal(restored.ambienceVolume, 40);
+  assert.equal(restored.useWebpSprites, false);
+  assert.equal(importSaveCode('MAB1:invalid_base64!!!'), null, 'Mã lưu hỏng phải bị từ chối');
+  assert.equal(importSaveCode('WRONG:abc'), null, 'Mã lưu sai tiền tố phải bị từ chối');
 
   // 8. Kiểm tra AssetLoader 55 ảnh hoàn tất an toàn trong môi trường không có trình duyệt
   const loader = new AssetLoader();
@@ -338,8 +369,79 @@ function runHeadlessAudit() {
   assert.equal(loader.getStatus().done, true);
   assert.equal(lastProgress, 1);
 
+  // 9. Kiểm tra Nhiệm Vụ Ca Đêm (khóa đúng theo cấp Trạm) & 6 Thành Tựu Hẻm Nhỏ
+  for (let i = 0; i < 200; i++) {
+    const lv1Quests = generateNightQuests(1, false, i + 1, rng);
+    assert.equal(lv1Quests.length, 2);
+    assert.notEqual(lv1Quests[0].kind, lv1Quests[1].kind, '2 nhiệm vụ trong cùng 1 ca đêm không được trùng loại');
+    for (const q of lv1Quests) {
+      assert.notEqual(q.kind, 'combo_orders', 'Cấp 1 chỉ có 1 trạm không được sinh nhiệm vụ Combo');
+      assert.notEqual(q.kind, 'golden_heat', 'Cấp 1 chưa mở Nướng/Chiên không được sinh nhiệm vụ Golden Zone');
+    }
+  }
+  const lv12Quests = generateNightQuests(12, false, 5, rng);
+  assert.equal(lv12Quests.length, 2);
+  const testQuest = [{ id: 'q_test', kind: 'golden_heat', title: 'Test', target: 2, progress: 0, rewardCoins: 46, rewardXp: 26, claimed: false }];
+  const done1 = advanceNightQuests(testQuest, { isPass: true, accuracyScore: 95, isCombo: true, goldenZoneHits: 1, patienceRatio01: 0.8, currentStreak: 2 });
+  assert.equal(done1.length, 0);
+  const done2 = advanceNightQuests(testQuest, { isPass: true, accuracyScore: 95, isCombo: true, goldenZoneHits: 1, patienceRatio01: 0.8, currentStreak: 3 });
+  assert.equal(done2.length, 1, 'Đạt đủ tiến độ 2/2 phải hoàn thành và trả thưởng đúng 1 lần');
+  const done3 = advanceNightQuests(testQuest, { isPass: true, accuracyScore: 95, isCombo: true, goldenZoneHits: 2, patienceRatio01: 0.8, currentStreak: 4 });
+  assert.equal(done3.length, 0, 'Nhiệm vụ đã nhận thưởng tuyệt đối không được trả thưởng lần 2');
+
+  const maxSave = sanitizeSaveData({
+    ...createDefaultSave(),
+    totalServed: 15,
+    perfectServed: 12,
+    nightNumber: 4,
+    bestStreak: 6,
+    xp: 2600,
+    ownedUpgrades: ['lantern_silk', 'noren_curtain', 'broth_kettle', 'calico_cat'],
+    unlockedAchievements: ['first_bowl', 'first_bowl', 'fake_ach']
+  });
+  assert.deepEqual(maxSave.unlockedAchievements, ['first_bowl'], 'sanitizeSaveData phải lọc sạch thành tựu giả & trùng');
+  const newlyUnlockedAch = evaluateNewAchievements(maxSave);
+  assert.equal(newlyUnlockedAch.length, ACHIEVEMENTS_CONFIG.length - 1, 'Phải mở đúng 5 thành tựu còn lại không lặp first_bowl');
+
+  // 10. Kiểm tra Khách VIP Cuối Ca Đêm (x1.5 thưởng khi >=90%, 0 thưởng VIP khi <90%)
+  const vipOrder = generateCustomerOrder(8, false, [], rng, undefined, true);
+  assert.equal(vipOrder.isVip, true, 'Đơn VIP phải gắn cờ isVip=true');
+  const vipPerfectTray = vipOrder.items.map(craftPerfectDishFromRequest);
+  const vipPerfectRes = evaluateTrayAgainstOrder(vipPerfectTray, vipOrder, []);
+  assert.equal(vipPerfectRes.isPass, true);
+  assert.equal(vipPerfectRes.vipBonusCoins, Math.round(vipPerfectRes.earnedCoins * 0.5), 'Đơn VIP >=90% phải thưởng đúng +50% VIP Bonus');
+
+  // Kiểm tra đơn VIP đạt điểm trung bình (~70% không topping) không nhận thưởng VIP
+  const vipMedOrder = {
+    orderId: 'vip_med_test',
+    customerId: 'chef_kenji',
+    isCombo: false,
+    isVip: true,
+    maxPatienceSec: 50,
+    remainingPatienceSec: 40,
+    greetingLine: 'Thử độ chuẩn!',
+    items: [
+      {
+        station: 'noodle',
+        base: 'ramen',
+        broth: 'bone_clear',
+        toppings: ['chashu_pork', 'soft_egg'],
+        label: 'Ramen',
+        basePrice: 50
+      }
+    ]
+  };
+  const vipMedRes = evaluateTrayAgainstOrder(
+    [{ station: 'noodle', base: 'ramen', broth: 'bone_clear', toppings: [] }],
+    vipMedOrder,
+    []
+  );
+  assert.equal(vipMedRes.isPass, true);
+  assert.ok(vipMedRes.accuracyScore < 90);
+  assert.equal(vipMedRes.vipBonusCoins, 0, 'Đơn VIP dưới 90% không được nhận thưởng VIP x1.5');
+
   console.log(
-    `[OK] Headless Gameplay Audit PASSED: 1500 orders, 194 layered variants, Lv4@${ordersToLv4} orders, Lv8@${ordersToLv8} orders, Lv12@${ordersToLv12} orders, Save+Legacy+AssetLoader 100%.`
+    `[OK] Headless Gameplay Audit PASSED: 1500 orders, 194 layered variants, Lv4@${ordersToLv4} orders, Lv8@${ordersToLv8} orders, Lv12@${ordersToLv12} orders, VIP+Quests+Achievements+Save+AssetLoader 100%.`
   );
 }
 

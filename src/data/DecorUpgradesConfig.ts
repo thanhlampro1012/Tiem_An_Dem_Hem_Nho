@@ -9,10 +9,10 @@ export const DEV_SANDBOX_ENABLED = true;
 export const DEV_SANDBOX_TOGGLE_VISIBLE = DEV_SANDBOX_ENABLED;
 
 /**
- * Đổi thành true sau khi bạn đã chép đè bộ 55 ảnh .webp Bán tả thực cao cấp (tạo từ ASSET_PIPELINE_55_WEBP_PROMPTS.md)
- * vào thư mục public/assets/ để DioramaStage ưu tiên kết xuất trực tiếp sprite .webp thay cho lớp vẽ thủ tục mẫu.
+ * Bật kết xuất trực tiếp bộ 55 ảnh .webp Bán tả thực phân lớp trong public/assets/;
+ * tự động fallback tức thì về lớp vẽ Canvas thủ tục khi mở file:// độc lập hoặc tệp đang tải.
  */
-export const USE_CUSTOM_WEBP_SPRITES = false;
+export const USE_CUSTOM_WEBP_SPRITES = true;
 
 /**
  * Ngưỡng XP tích lũy để đạt từng Cấp độ (Cấp 1 -> Cấp 15)

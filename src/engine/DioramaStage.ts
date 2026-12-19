@@ -94,9 +94,11 @@ export class DioramaStage {
   private lightningFlashAlpha = 0;
   private nextLightningSec = 9;
   private reducedMotion = false;
+  private useWebpSprites = USE_CUSTOM_WEBP_SPRITES;
   private ownedSetCache: Set<string> = new Set();
   private ownedCacheKey = '';
   private assetLoader = new AssetLoader();
+  private onAssetProgressCb: ((status: AssetLoadStatus) => void) | null = null;
   private customerEntranceAnim = 0;
   private customerStaySec = 0;
   private lastOrderId = '';
@@ -108,8 +110,14 @@ export class DioramaStage {
   private departingCustomer: DepartingCustomerState | null = null;
   private resizeFrameCounter = 0;
 
-  constructor(canvas: HTMLCanvasElement, onAssetProgress?: (status: AssetLoadStatus) => void) {
+  constructor(
+    canvas: HTMLCanvasElement,
+    onAssetProgress?: (status: AssetLoadStatus) => void,
+    initialUseWebp = USE_CUSTOM_WEBP_SPRITES
+  ) {
     this.canvas = canvas;
+    this.useWebpSprites = initialUseWebp;
+    this.onAssetProgressCb = onAssetProgress ?? null;
     const context = canvas.getContext('2d');
     if (!context) {
       throw new Error('Trình duyệt không hỗ trợ Canvas 2D.');
@@ -145,13 +153,20 @@ export class DioramaStage {
       });
     }
 
-    this.assetLoader.preloadAll(USE_CUSTOM_WEBP_SPRITES, onAssetProgress);
+    this.assetLoader.preloadAll(this.useWebpSprites, onAssetProgress);
     if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
       try {
         this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       } catch {
         this.reducedMotion = false;
       }
+    }
+  }
+
+  public setUseWebpSprites(enabled: boolean): void {
+    this.useWebpSprites = enabled;
+    if (enabled) {
+      this.assetLoader.preloadAll(true, this.onAssetProgressCb ?? undefined);
     }
   }
 
@@ -265,7 +280,7 @@ export class DioramaStage {
     withShadow = true,
     withWarmTint = true
   ): boolean {
-    if (!USE_CUSTOM_WEBP_SPRITES) return false;
+    if (!this.useWebpSprites) return false;
     const img = this.assetLoader.getImage(assetKey);
     if (!img) return false;
     if (withShadow) {
@@ -636,85 +651,104 @@ export class DioramaStage {
     h: number,
     progress01: number
   ): void {
-    if (this.tryDrawCustomSprite(ctx, 'bg_rainy_alley', w * 0.5, h * 0.33, w, h * 0.66, false)) {
-      return;
-    }
-
     const p = Math.min(1, Math.max(0, progress01));
-    // Chuyển màu mượt theo tiến độ ca đêm: Hoàng hôn -> Đêm sâu -> Sương sớm
-    const sunsetTop: readonly [number, number, number] = [43, 29, 61];
-    const sunsetBot: readonly [number, number, number] = [107, 48, 75];
-    const nightTop: readonly [number, number, number] = [11, 19, 43];
-    const nightBot: readonly [number, number, number] = [28, 37, 65];
-    const dawnTop: readonly [number, number, number] = [17, 34, 51];
-    const dawnBot: readonly [number, number, number] = [39, 64, 89];
+    const drewCustomBg = this.tryDrawCustomSprite(
+      ctx,
+      'bg_rainy_alley',
+      w * 0.5,
+      h * 0.33,
+      w,
+      h * 0.66,
+      false,
+      false
+    );
 
-    let topSky: string;
-    let botSky: string;
-    if (p < 0.35) {
-      const t = p / 0.35;
-      topSky = lerpRgb(sunsetTop, nightTop, t);
-      botSky = lerpRgb(sunsetBot, nightBot, t);
-    } else if (p < 0.72) {
-      topSky = lerpRgb(nightTop, nightTop, 0);
-      botSky = lerpRgb(nightBot, nightBot, 0);
+    if (drewCustomBg) {
+      // Phủ lớp sắc thái thời gian ca đêm lên ảnh nền .webp (Hoàng hôn tím ấm -> Đêm sâu -> Sương sớm)
+      let tintCol = 'rgba(11, 19, 43, 0.14)';
+      if (p < 0.35) {
+        tintCol = `rgba(107, 48, 75, ${(0.28 * (1 - p / 0.35)).toFixed(3)})`;
+      } else if (p > 0.72) {
+        tintCol = `rgba(56, 98, 130, ${(0.22 * ((p - 0.72) / 0.28)).toFixed(3)})`;
+      }
+      ctx.fillStyle = tintCol;
+      ctx.fillRect(0, 0, w, h * 0.64);
     } else {
-      const t = (p - 0.72) / 0.28;
-      topSky = lerpRgb(nightTop, dawnTop, t);
-      botSky = lerpRgb(nightBot, dawnBot, t);
+      // Chuyển màu mượt theo tiến độ ca đêm: Hoàng hôn -> Đêm sâu -> Sương sớm
+      const sunsetTop: readonly [number, number, number] = [43, 29, 61];
+      const sunsetBot: readonly [number, number, number] = [107, 48, 75];
+      const nightTop: readonly [number, number, number] = [11, 19, 43];
+      const nightBot: readonly [number, number, number] = [28, 37, 65];
+      const dawnTop: readonly [number, number, number] = [17, 34, 51];
+      const dawnBot: readonly [number, number, number] = [39, 64, 89];
+
+      let topSky: string;
+      let botSky: string;
+      if (p < 0.35) {
+        const t = p / 0.35;
+        topSky = lerpRgb(sunsetTop, nightTop, t);
+        botSky = lerpRgb(sunsetBot, nightBot, t);
+      } else if (p < 0.72) {
+        topSky = lerpRgb(nightTop, nightTop, 0);
+        botSky = lerpRgb(nightBot, nightBot, 0);
+      } else {
+        const t = (p - 0.72) / 0.28;
+        topSky = lerpRgb(nightTop, dawnTop, t);
+        botSky = lerpRgb(nightBot, dawnBot, t);
+      }
+
+      const skyGrad = ctx.createLinearGradient(0, 0, 0, h * 0.64);
+      skyGrad.addColorStop(0, topSky);
+      skyGrad.addColorStop(1, botSky);
+      ctx.fillStyle = skyGrad;
+      ctx.fillRect(0, 0, w, h * 0.64);
+
+      // Dãy nhà phố sâu trong hẻm đêm (độ tương phản dịu 40%)
+      ctx.fillStyle = 'rgba(10, 15, 30, 0.74)';
+      ctx.fillRect(w * 0.04, h * 0.11, w * 0.18, h * 0.48);
+      ctx.fillRect(w * 0.22, h * 0.19, w * 0.1, h * 0.36);
+      ctx.fillRect(w * 0.68, h * 0.18, w * 0.1, h * 0.37);
+      ctx.fillRect(w * 0.78, h * 0.1, w * 0.19, h * 0.5);
+
+      // Mặt đường đá ướt phản chiếu ánh đèn neon mờ ảo
+      const roadY = h * 0.46;
+      const roadGrad = ctx.createLinearGradient(0, roadY, 0, h * 0.62);
+      roadGrad.addColorStop(0, 'rgba(15, 23, 42, 0.55)');
+      roadGrad.addColorStop(1, 'rgba(8, 12, 24, 0.82)');
+      ctx.fillStyle = roadGrad;
+      ctx.fillRect(w * 0.07, roadY, w * 0.86, h * 0.16);
+
+      const bokehSpots: readonly [number, number, number, string, string][] = [
+        [0.24, 0.25, 28, 'rgba(56, 189, 248, 0.18)', 'rgba(56, 189, 248, 0.12)'],
+        [0.32, 0.31, 20, 'rgba(244, 114, 182, 0.19)', 'rgba(244, 114, 182, 0.11)'],
+        [0.71, 0.25, 26, 'rgba(251, 191, 36, 0.18)', 'rgba(251, 191, 36, 0.12)'],
+        [0.63, 0.33, 18, 'rgba(129, 140, 248, 0.2)', 'rgba(129, 140, 248, 0.11)']
+      ];
+      for (const [bx, by, br, col, refCol] of bokehSpots) {
+        const pulse = 1 + Math.sin(this.timeSec * 1.45 + bx * 10) * 0.09;
+        const gx = w * bx;
+        const gy = h * by;
+        const g = ctx.createRadialGradient(gx, gy, 2, gx, gy, br * pulse);
+        g.addColorStop(0, col);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(gx, gy, br * pulse, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Vệt phản chiếu dài mờ trên mặt đường ướt
+        const shimmer = Math.sin(this.timeSec * 3.1 + bx * 18) * 3;
+        ctx.fillStyle = refCol;
+        ctx.beginPath();
+        ctx.ellipse(gx + shimmer, roadY + h * 0.065, br * 0.45, h * 0.05, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
-    const skyGrad = ctx.createLinearGradient(0, 0, 0, h * 0.64);
-    skyGrad.addColorStop(0, topSky);
-    skyGrad.addColorStop(1, botSky);
-    ctx.fillStyle = skyGrad;
-    ctx.fillRect(0, 0, w, h * 0.64);
-
-    // Ánh chớp xa rất dịu trong cơn mưa rào giữa đêm
+    // Ánh chớp xa rất dịu trong cơn mưa rào giữa đêm (hoạt động cả trên nền .webp lẫn Canvas)
     if (this.lightningFlashAlpha > 0.01) {
       ctx.fillStyle = `rgba(224, 242, 254, ${this.lightningFlashAlpha.toFixed(3)})`;
       ctx.fillRect(0, 0, w, h * 0.64);
-    }
-
-    // Dãy nhà phố sâu trong hẻm đêm (độ tương phản dịu 40%)
-    ctx.fillStyle = 'rgba(10, 15, 30, 0.74)';
-    ctx.fillRect(w * 0.04, h * 0.11, w * 0.18, h * 0.48);
-    ctx.fillRect(w * 0.22, h * 0.19, w * 0.1, h * 0.36);
-    ctx.fillRect(w * 0.68, h * 0.18, w * 0.1, h * 0.37);
-    ctx.fillRect(w * 0.78, h * 0.1, w * 0.19, h * 0.5);
-
-    // Mặt đường đá ướt phản chiếu ánh đèn neon mờ ảo
-    const roadY = h * 0.46;
-    const roadGrad = ctx.createLinearGradient(0, roadY, 0, h * 0.62);
-    roadGrad.addColorStop(0, 'rgba(15, 23, 42, 0.55)');
-    roadGrad.addColorStop(1, 'rgba(8, 12, 24, 0.82)');
-    ctx.fillStyle = roadGrad;
-    ctx.fillRect(w * 0.07, roadY, w * 0.86, h * 0.16);
-
-    const bokehSpots: readonly [number, number, number, string, string][] = [
-      [0.24, 0.25, 28, 'rgba(56, 189, 248, 0.18)', 'rgba(56, 189, 248, 0.12)'],
-      [0.32, 0.31, 20, 'rgba(244, 114, 182, 0.19)', 'rgba(244, 114, 182, 0.11)'],
-      [0.71, 0.25, 26, 'rgba(251, 191, 36, 0.18)', 'rgba(251, 191, 36, 0.12)'],
-      [0.63, 0.33, 18, 'rgba(129, 140, 248, 0.2)', 'rgba(129, 140, 248, 0.11)']
-    ];
-    for (const [bx, by, br, col, refCol] of bokehSpots) {
-      const pulse = 1 + Math.sin(this.timeSec * 1.45 + bx * 10) * 0.09;
-      const gx = w * bx;
-      const gy = h * by;
-      const g = ctx.createRadialGradient(gx, gy, 2, gx, gy, br * pulse);
-      g.addColorStop(0, col);
-      g.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(gx, gy, br * pulse, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Vệt phản chiếu dài mờ trên mặt đường ướt
-      const shimmer = Math.sin(this.timeSec * 3.1 + bx * 18) * 3;
-      ctx.fillStyle = refCol;
-      ctx.beginPath();
-      ctx.ellipse(gx + shimmer, roadY + h * 0.065, br * 0.45, h * 0.05, 0, 0, Math.PI * 2);
-      ctx.fill();
     }
 
     // 2 bóng khách bộ hành che ô đi ngang đầu hẻm xa
@@ -766,10 +800,12 @@ export class DioramaStage {
   ): void {
     const owned = this.getOwnedSet(state.ownedUpgrades);
 
-    ctx.fillStyle = '#2d1a10';
-    ctx.fillRect(0, 0, w * 0.07, h * 0.65);
-    ctx.fillRect(w * 0.93, 0, w * 0.07, h * 0.65);
-    ctx.fillRect(0, 0, w, h * 0.08);
+    if (!this.tryDrawCustomSprite(ctx, 'mid_wooden_stall', w * 0.5, h * 0.34, w, h * 0.68, false, false)) {
+      ctx.fillStyle = '#2d1a10';
+      ctx.fillRect(0, 0, w * 0.07, h * 0.65);
+      ctx.fillRect(w * 0.93, 0, w * 0.07, h * 0.65);
+      ctx.fillRect(0, 0, w, h * 0.08);
+    }
 
     const warmGlow = ctx.createRadialGradient(w * 0.5, h * 0.25, 20, w * 0.5, h * 0.45, w * 0.55);
     warmGlow.addColorStop(0, 'rgba(251, 191, 36, 0.24)');
@@ -986,26 +1022,45 @@ export class DioramaStage {
     const sway =
       Math.sin(this.timeSec * 1.4) * 3.2 + Math.sin(this.timeSec * 6.5) * 9 * this.curtainSwayBoost;
 
-    for (let i = 0; i < norenCount; i++) {
-      const flapW = (w * 0.82) / norenCount - 6;
-      const fx = w * 0.09 + i * (flapW + 6);
-      const phaseSway = sway + Math.sin(this.timeSec * 1.4 + i * 0.65) * 1.8;
-      ctx.fillStyle = owned.has('noren_curtain') ? '#1e3a8a' : '#3f2718';
-      ctx.beginPath();
-      ctx.moveTo(fx, norenTop);
-      ctx.lineTo(fx + flapW, norenTop);
-      ctx.lineTo(fx + flapW + phaseSway, norenTop + norenH);
-      ctx.lineTo(fx + phaseSway, norenTop + norenH);
-      ctx.closePath();
-      ctx.fill();
+    let drewCustomNoren = false;
+    if (owned.has('noren_curtain')) {
+      ctx.save();
+      ctx.translate(w * 0.5 + sway * 0.45, norenTop + norenH * 0.5);
+      drewCustomNoren = this.tryDrawCustomSprite(
+        ctx,
+        'decor_noren_curtain',
+        0,
+        0,
+        w * 0.84,
+        norenH * 1.15,
+        false,
+        false
+      );
+      ctx.restore();
+    }
 
-      ctx.strokeStyle = owned.has('noren_curtain')
-        ? 'rgba(254, 243, 199, 0.5)'
-        : 'rgba(254, 243, 199, 0.25)';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(fx + flapW * 0.5 + phaseSway * 0.6, norenTop + norenH * 0.65, 9, Math.PI, 0);
-      ctx.stroke();
+    if (!drewCustomNoren) {
+      for (let i = 0; i < norenCount; i++) {
+        const flapW = (w * 0.82) / norenCount - 6;
+        const fx = w * 0.09 + i * (flapW + 6);
+        const phaseSway = sway + Math.sin(this.timeSec * 1.4 + i * 0.65) * 1.8;
+        ctx.fillStyle = owned.has('noren_curtain') ? '#1e3a8a' : '#3f2718';
+        ctx.beginPath();
+        ctx.moveTo(fx, norenTop);
+        ctx.lineTo(fx + flapW, norenTop);
+        ctx.lineTo(fx + flapW + phaseSway, norenTop + norenH);
+        ctx.lineTo(fx + phaseSway, norenTop + norenH);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = owned.has('noren_curtain')
+          ? 'rgba(254, 243, 199, 0.5)'
+          : 'rgba(254, 243, 199, 0.25)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(fx + flapW * 0.5 + phaseSway * 0.6, norenTop + norenH * 0.65, 9, Math.PI, 0);
+        ctx.stroke();
+      }
     }
 
     const lanternPositions = owned.has('lantern_silk') ? [0.13, 0.87] : [0.13];
@@ -1053,7 +1108,8 @@ export class DioramaStage {
     const profile =
       CUSTOMERS_STORY_CONFIG.find((c) => c.id === dep.customerId) ?? CUSTOMERS_STORY_CONFIG[0]!;
     const t = dep.progress01;
-    const scale = 1.0 - t * 0.18;
+    const heightFit = Math.min(1, Math.max(0.66, h / 275));
+    const scale = (1.0 - t * 0.18) * heightFit;
     const nodY = dep.wasPositive ? Math.sin(t * Math.PI * 3) * 4 : 0;
     const cx = w * (0.5 + t * 0.24);
     const cy = h * 0.44 - t * 14 + nodY;
@@ -1095,7 +1151,33 @@ export class DioramaStage {
     holdingTakeoutBag: boolean
   ): void {
     const breathScaleX = 1 + Math.sin(this.timeSec * 2.15) * 0.015;
-    if (!this.tryDrawCustomSprite(ctx, profile.assetKey, 0, 16, 140, 165, false)) {
+    const drewCustomCustomer = this.tryDrawCustomSprite(ctx, profile.assetKey, 0, 16, 140, 165, false, true);
+    if (drewCustomCustomer) {
+      // Phủ các lớp biểu cảm sống động (ửng hồng / mồ hôi & đồng hồ sốt ruột) ngay cả khi dùng ảnh .webp
+      if (mood === 'happy' || mood === 'eager') {
+        ctx.fillStyle = 'rgba(244, 114, 182, 0.34)';
+        ctx.beginPath();
+        ctx.ellipse(-16, -2, 6.5, 3.6, 0, 0, Math.PI * 2);
+        ctx.ellipse(16, -2, 6.5, 3.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (mood === 'impatient') {
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(22, -20 + Math.sin(this.timeSec * 6) * 2, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#fde68a';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(-34, 18, 8, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(-34, 18);
+        ctx.lineTo(-34, 13);
+        ctx.moveTo(-34, 18);
+        ctx.lineTo(-30, 18);
+        ctx.stroke();
+      }
+    } else {
       ctx.save();
       ctx.scale(breathScaleX, 1);
       const coatGrad = ctx.createLinearGradient(0, -20, 0, 95);
@@ -1245,7 +1327,8 @@ export class DioramaStage {
       CUSTOMERS_STORY_CONFIG.find((c) => c.id === order.customerId) ?? CUSTOMERS_STORY_CONFIG[0]!;
 
     const enterT = this.customerEntranceAnim;
-    const scale = 0.86 + enterT * 0.14;
+    const heightFit = Math.min(1, Math.max(0.66, h / 275));
+    const scale = (0.86 + enterT * 0.14) * heightFit;
     const breathY = Math.sin(this.timeSec * 2.15) * 2.2;
     const cx = w * 0.5;
     const cy = h * 0.44 + (1 - enterT) * 16 + breathY;
@@ -1275,6 +1358,18 @@ export class DioramaStage {
     ctx.translate(cx, cy);
     ctx.scale(scale, scale);
 
+    // Hào quang vàng dịu sau lưng Khách VIP cuối ca đêm
+    if (order.isVip) {
+      const haloR = 76 + Math.sin(this.timeSec * 3.5) * 6;
+      const halo = ctx.createRadialGradient(0, 8, 12, 0, 8, haloR);
+      halo.addColorStop(0, 'rgba(253, 224, 71, 0.38)');
+      halo.addColorStop(1, 'rgba(245, 158, 11, 0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(0, 8, haloR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     this.drawCustomerPortrait(
       ctx,
       profile,
@@ -1283,6 +1378,13 @@ export class DioramaStage {
       this.blinkCloseSec > 0,
       false
     );
+
+    if (order.isVip) {
+      ctx.font = 'bold 14px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#fde047';
+      ctx.fillText('👑', 0, -56);
+    }
 
     ctx.restore();
   }
@@ -1302,6 +1404,7 @@ export class DioramaStage {
         (counterTop + h) * 0.5,
         w,
         h - counterTop,
+        false,
         false
       )
     ) {
@@ -1337,6 +1440,9 @@ export class DioramaStage {
     warmPool.addColorStop(1, 'rgba(251, 146, 60, 0)');
     ctx.fillStyle = warmPool;
     ctx.fillRect(0, counterTop, w, h - counterTop);
+
+    // Khay gỗ phục vụ Combo đặt bên góc phải mặt quầy (sử dụng prop_combo_tray.webp khi bật)
+    this.tryDrawCustomSprite(ctx, 'prop_combo_tray', w * 0.85, h * 0.83, Math.min(116, w * 0.22), 52, false, false);
 
     const cx = w * 0.5;
     const cy = h * 0.79;
@@ -1606,7 +1712,10 @@ export class DioramaStage {
           ? 'grill_beef_mushroom'
           : 'grill_garlic_bread';
 
-      if (!this.tryDrawCustomSprite(ctx, baseSpriteKey, 0, 0, 152, 82, true)) {
+      const itemW = Math.min(152, gw * 0.72);
+      const itemH = Math.min(82, gh * 0.78);
+      const drewCustomGrill = this.tryDrawCustomSprite(ctx, baseSpriteKey, 0, 0, itemW, itemH, true, true);
+      if (!drewCustomGrill) {
         if (gr.base !== 'garlic_bread') {
           ctx.strokeStyle = '#fde68a';
           ctx.lineWidth = 3.2;
@@ -1649,23 +1758,29 @@ export class DioramaStage {
             ctx.fill();
           }
         }
+      }
 
-        // Vệt cháy cạnh cánh gián hấp dẫn khi đạt vùng Golden Zone
-        if (currentHeat >= gMin) {
-          ctx.strokeStyle = currentHeat > gMax ? 'rgba(12, 10, 9, 0.85)' : 'rgba(69, 26, 3, 0.55)';
-          ctx.lineWidth = 2.4;
-          for (let s = -36; s <= 36; s += 18) {
-            ctx.beginPath();
-            ctx.moveTo(s - 4, -12);
-            ctx.lineTo(s + 4, 12);
-            ctx.stroke();
-          }
+      // Vệt cháy cạnh cánh gián / sém khét hiển thị trực quan trên cả ảnh .webp lẫn Canvas
+      if (currentHeat >= gMin) {
+        if (currentHeat > gMax && drewCustomGrill) {
+          ctx.fillStyle = 'rgba(28, 25, 23, 0.56)';
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 56, 22, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.strokeStyle = currentHeat > gMax ? 'rgba(12, 10, 9, 0.85)' : 'rgba(69, 26, 3, 0.55)';
+        ctx.lineWidth = 2.4;
+        for (let s = -36; s <= 36; s += 18) {
+          ctx.beginPath();
+          ctx.moveTo(s - 4, -12);
+          ctx.lineTo(s + 4, 12);
+          ctx.stroke();
         }
       }
 
       // Lớp ánh bóng Specular Glaze khi quét sốt (kèm vệt quét bóng trượt mượt theo glazeAnim)
       if (gr.glaze) {
-        if (!this.tryDrawCustomSprite(ctx, `glaze_${gr.glaze}`, 0, 0, 146, 76, false)) {
+        if (!this.tryDrawCustomSprite(ctx, `glaze_${gr.glaze}`, 0, 0, itemW * 0.96, itemH * 0.92, false)) {
           const gl = GRILL_GLAZES.find((g) => g.id === gr.glaze);
           ctx.fillStyle = gl ? gl.color : '#f59e0b';
           ctx.globalAlpha = 0.52 + gr.glazeAnim * 0.2;
@@ -1683,7 +1798,7 @@ export class DioramaStage {
       }
 
       if (gr.sesame) {
-        if (!this.tryDrawCustomSprite(ctx, 'top_toasted_sesame', 0, 0, 128, 66, false)) {
+        if (!this.tryDrawCustomSprite(ctx, 'top_toasted_sesame', 0, 0, itemW * 0.86, itemH * 0.82, false)) {
           ctx.fillStyle = '#fef9c3';
           for (let i = -5; i <= 5; i++) {
             ctx.beginPath();
@@ -1706,7 +1821,7 @@ export class DioramaStage {
       this.drawHeatMeterBar(
         ctx,
         cx - gw * 0.5,
-        cy - gh * 0.66,
+        Math.max(this.viewH * 0.60, cy - gh * 0.66),
         gw,
         `Mặt A: ${Math.round(gr.sideAHeat)}%${gr.activeSide === 'A' ? ' 🔥' : ''}`,
         gr.sideAHeat,
@@ -1716,7 +1831,7 @@ export class DioramaStage {
       this.drawHeatMeterBar(
         ctx,
         cx - gw * 0.5,
-        cy + gh * 0.56,
+        Math.min(this.viewH - 14, cy + gh * 0.54),
         gw,
         `Mặt B: ${Math.round(gr.sideBHeat)}%${gr.activeSide === 'B' ? ' 🔥' : ''}`,
         gr.sideBHeat,
@@ -1779,8 +1894,11 @@ export class DioramaStage {
       ctx.lineWidth = 2.4;
       ctx.strokeRect(-56, -26, 112, 52);
 
+      const fryW = Math.min(116, vw * 0.62);
+      const fryH = Math.min(82, vh * 0.78);
       const frySpriteKey = `fry_${fr.base}`;
-      if (!this.tryDrawCustomSprite(ctx, frySpriteKey, 0, 0, 116, 86, false)) {
+      const drewCustomFry = this.tryDrawCustomSprite(ctx, frySpriteKey, 0, 0, fryW, fryH, false, true);
+      if (!drewCustomFry) {
         let pieceColor = '#fef3c7';
         if (fr.fryHeat >= fMin && fr.fryHeat <= fMax) pieceColor = '#d97706';
         else if (fr.fryHeat > fMax) pieceColor = '#451a03';
@@ -1813,10 +1931,15 @@ export class DioramaStage {
             ctx.fillStyle = pieceColor;
           }
         }
+      } else if (fr.fryHeat > fMax) {
+        ctx.fillStyle = 'rgba(41, 20, 5, 0.52)';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 48, 20, 0, 0, Math.PI * 2);
+        ctx.fill();
       }
 
       if (fr.coat) {
-        if (!this.tryDrawCustomSprite(ctx, `coat_${fr.coat}`, 0, 0, 110, 74, false)) {
+        if (!this.tryDrawCustomSprite(ctx, `coat_${fr.coat}`, 0, 0, fryW * 0.94, fryH * 0.88, false)) {
           const ct = FRYER_COATS.find((c) => c.id === fr.coat);
           ctx.fillStyle = ct ? ct.color : '#fbbf24';
           ctx.globalAlpha = 0.68;
@@ -1855,8 +1978,8 @@ export class DioramaStage {
     ws: StationWorkspace
   ): void {
     const dr = ws.drink;
-    const cupW = 78;
-    const cupH = Math.min(110, this.viewH * 0.28);
+    const cupH = Math.min(110, this.viewH * 0.29);
+    const cupW = Math.round(cupH * 0.71);
     const topY = cy - cupH * 0.52;
 
     // Bóng đổ tiếp xúc mềm dưới đáy ly
@@ -1881,7 +2004,8 @@ export class DioramaStage {
     if (dr.liquid) {
       const fillH = (cupH - 16) * Math.max(0.12, dr.liquidFill01);
       const liqTop = topY + cupH - fillH;
-      if (!this.tryDrawCustomSprite(ctx, `liquid_${dr.liquid}`, cx, topY + cupH * 0.56, cupW * 0.96, cupH * 0.9, false)) {
+      const liqCenterY = liqTop + fillH * 0.5;
+      if (!this.tryDrawCustomSprite(ctx, `liquid_${dr.liquid}`, cx, liqCenterY, cupW * 0.96, fillH * 1.06, false, false)) {
         const lq = DRINK_LIQUIDS.find((l) => l.id === dr.liquid);
         const grad = ctx.createLinearGradient(0, liqTop, 0, topY + cupH);
         grad.addColorStop(0, lq ? lq.topColor : '#fb923c');

@@ -122,11 +122,32 @@ def check_55_webp_assets() -> None:
                     raise AssertionError(f"Cutout sprite {rel_path} must be RGBA with transparency, got {im.mode}")
                 if key != "mid_wooden_stall" and im.getpixel((0, 0))[3] != 0:
                     raise AssertionError(f"Cutout sprite {rel_path} corner pixel is not transparent!")
+                alpha_hist = im.getchannel("A").histogram()
+                opaque_ratio = sum(alpha_hist[128:]) / max(1, im.width * im.height)
+                if opaque_ratio < 0.015:
+                    raise AssertionError(
+                        f"Cutout sprite {rel_path} is visually too sparse ({opaque_ratio:.4f} < 0.015)!"
+                    )
+
+    stage_ts = (PROJECT_ROOT / "src/engine/DioramaStage.ts").read_text(encoding="utf-8")
+    cust_ts = (PROJECT_ROOT / "src/data/CustomersStoryConfig.ts").read_text(encoding="utf-8")
+    for key, _rel_path, _cat, _w_str, _h_str in entries:
+        direct = f"'{key}'" in stage_ts or f"'{key}'" in cust_ts
+        dynamic = (
+            (key.startswith("broth_") and "`broth_${" in stage_ts)
+            or (key.startswith("noodle_base_") and "`noodle_base_${" in stage_ts)
+            or (key.startswith("glaze_") and "`glaze_${" in stage_ts)
+            or (key.startswith("fry_") and "`fry_${" in stage_ts)
+            or (key.startswith("coat_") and "`coat_${" in stage_ts)
+            or (key.startswith("liquid_") and "`liquid_${" in stage_ts)
+        )
+        if not (direct or dynamic):
+            raise AssertionError(f"Manifest asset '{key}' is never wired in DioramaStage.ts!")
 
     total_mb = total_bytes / (1024 * 1024)
     if total_mb > 3.0:
         raise AssertionError(f"Web-First asset budget exceeded 3.0 MB: {total_mb:.2f} MB")
-    print(f"[PASS] 2/6 All 55 .webp assets verified 1-to-1 (53 RGBA alpha cutouts + 2 full-bleed layers, {total_mb:.2f} MB < 3.0 MB).")
+    print(f"[PASS] 2/6 All 55 .webp assets verified 1-to-1 & wired 55/55 (53 RGBA cutouts + 2 full-bleed layers, {total_mb:.2f} MB < 3.0 MB).")
 
 
 def check_typescript_strict_and_dom_ids() -> None:
@@ -217,6 +238,7 @@ function createMockElement(tag, id = '') {
     id,
     className: '',
     textContent: '',
+    value: '',
     _innerHTML: '',
     disabled: false,
     title: '',
@@ -228,6 +250,7 @@ function createMockElement(tag, id = '') {
     closest() { return null; },
     querySelector() { return null; },
     scrollTop: 0,
+    select() {},
     focus() {},
     appendChild(child) { children.push(child); return child; },
     addEventListener(evt, fn) {
@@ -269,7 +292,7 @@ let match;
 while ((match = idRegex.exec(html)) !== null) {
   const id = match[1];
   const el = createMockElement(id === 'diorama-canvas' ? 'canvas' : 'div', id);
-  if (id === 'shop-modal' || id === 'shift-summary-modal') {
+  if (id === 'shop-modal' || id === 'shift-summary-modal' || id === 'guide-modal') {
     el.classList.add('hidden');
   }
 }
@@ -319,6 +342,7 @@ const ctx = vm.createContext({
   clearTimeout: sandboxWindow.clearTimeout,
   setInterval: sandboxWindow.setInterval,
   Image: function() {},
+  btoa, atob, TextEncoder, TextDecoder, Uint8Array,
   Math, Number, String, Boolean, Array, Object, Set, Map, JSON, Promise, Error, RegExp, console
 });
 
@@ -398,8 +422,11 @@ assert.ok(
   'Đổi sang loại xiên nướng mới phải reset nhiệt và khóa lại nút Đặt Lên Khay cho đến khi đủ nhiệt'
 );
 
-// Kiểm tra phím tắt S mở/đóng Cửa hàng và M bật/tắt ASMR
+// Kiểm tra phím tắt H mở/đóng Hướng Dẫn & tránh chồng 2 modal
+(winListeners.get('keydown') || []).forEach(fn => fn({ key: 'h' }));
+assert.equal(elementsById.get('guide-modal').classList.contains('hidden'), false, 'Phím H phải mở Hướng Dẫn');
 (winListeners.get('keydown') || []).forEach(fn => fn({ key: 's' }));
+assert.equal(elementsById.get('guide-modal').classList.contains('hidden'), true, 'Mở Cửa hàng phải tự đóng Hướng Dẫn chống chồng modal');
 assert.equal(elementsById.get('shop-modal').classList.contains('hidden'), false, 'Phím S phải mở Cửa hàng');
 (winListeners.get('keydown') || []).forEach(fn => fn({ key: 's' }));
 assert.equal(elementsById.get('shop-modal').classList.contains('hidden'), true, 'Phím S lần 2 phải đóng Cửa hàng');
@@ -423,12 +450,26 @@ assert.equal(
   'Sang Đêm 2 phải dọn sạch khay cũ'
 );
 
-// Kiểm tra nút Đặt Lại Tiến Trình 2 chạm an toàn (1 chạm chỉ cảnh báo, chạm thứ 2 mới về Đêm 1)
+// Kiểm tra nút Đặt Lại Tiến Trình 2 chạm an toàn + Xuất/Nhập Mã Lưu MAB1 & Chuyển đồ họa
 elementsById.get('btn-open-shop').click();
+assert.equal(elementsById.get('night-quests-bar').children.length, 2, 'Thanh nhiệm vụ ca đêm phải hiển thị đủ 2 nhiệm vụ');
+assert.equal(elementsById.get('achievements-list').children.length, 6, 'Bảng Thành Tựu phải hiển thị đủ 6 huy hiệu');
+elementsById.get('btn-toggle-graphics').click();
+assert.ok(elementsById.get('btn-toggle-graphics').textContent.includes('Canvas'), 'Nút đồ họa phải chuyển sang Canvas');
+elementsById.get('btn-export-save').click();
+const exportedMab = elementsById.get('input-save-code').value;
+assert.ok(exportedMab.startsWith('MAB1:'), 'Xuất mã lưu trong Cửa hàng phải tạo chuỗi MAB1:');
+
 elementsById.get('btn-reset-save').click();
 assert.ok(elementsById.get('hud-night-clock').textContent.includes('Đêm 2'), 'Chạm lần 1 chưa được xóa tiến trình ngay');
 elementsById.get('btn-reset-save').click();
 assert.ok(elementsById.get('hud-night-clock').textContent.includes('Đêm 1'), 'Chạm xác nhận lần 2 phải đưa quán về Đêm 1');
+
+// Nhập lại mã lưu đã xuất ở Đêm 2 để xác nhận khôi phục đúng về Đêm 2
+elementsById.get('btn-open-shop').click();
+elementsById.get('input-save-code').value = exportedMab;
+elementsById.get('btn-import-save').click();
+assert.ok(elementsById.get('hud-night-clock').textContent.includes('Đêm 2'), 'Nhập lại mã lưu MAB1 phải khôi phục đúng Đêm 2');
 """
     res = subprocess.run(
         ["node", "-e", sim_runner, str(PROJECT_ROOT / "PLAY_NOW_MVP.html")],

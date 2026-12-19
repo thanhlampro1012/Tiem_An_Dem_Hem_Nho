@@ -132,9 +132,18 @@ export class AssetLoader {
     };
     notify();
 
+    const isPortalIframe = Boolean(
+      (window as unknown as { PokiSDK?: unknown; CrazyGames?: unknown }).PokiSDK ||
+        (window as unknown as { PokiSDK?: unknown; CrazyGames?: unknown }).CrazyGames
+    );
+
     for (const entry of ASSET_MANIFEST) {
       const img = new Image();
+      let retriedPublicPrefix = false;
+      let settledThis = false;
       const finalize = (ok: boolean): void => {
+        if (settledThis) return;
+        settledThis = true;
         if (ok && img.naturalWidth > 0) {
           this.images.set(entry.key, img);
           this.loaded += 1;
@@ -143,7 +152,14 @@ export class AssetLoader {
         notify();
       };
       img.onload = () => finalize(true);
-      img.onerror = () => finalize(false);
+      img.onerror = () => {
+        if (!retriedPublicPrefix && !isPortalIframe) {
+          retriedPublicPrefix = true;
+          img.src = `./public/${entry.relativePath}`;
+          return;
+        }
+        finalize(false);
+      };
       img.src = `./${entry.relativePath}`;
     }
   }

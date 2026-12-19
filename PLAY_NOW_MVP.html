@@ -134,6 +134,63 @@
     .hud-btn:active {
       transform: scale(0.97);
     }
+    .night-quests-bar {
+      display: flex;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      background: #1a100a;
+      border-bottom: 1px solid #3f2617;
+      font-size: 11.5px;
+    }
+    .night-quests-bar::-webkit-scrollbar {
+      display: none;
+    }
+    .quest-chip {
+      flex: 0 0 auto;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(87, 54, 32, 0.42);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      color: var(--text-warm);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .quest-chip.done {
+      background: rgba(22, 163, 74, 0.32);
+      border-color: #86efac;
+      color: #dcfce7;
+    }
+    .achievements-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .achievement-card {
+      padding: 9px 10px;
+      border-radius: 10px;
+      background: #2b1a10;
+      border: 1px solid #4d301d;
+      font-size: 12px;
+      color: var(--text-muted);
+      opacity: 0.78;
+    }
+    .achievement-card.unlocked {
+      background: #23331e;
+      border-color: #4ade80;
+      color: #fef3c7;
+      opacity: 1;
+    }
+    .achievement-card strong {
+      display: block;
+      color: var(--amber-soft);
+      margin-bottom: 2px;
+    }
     /* Sân khấu 2.5D + Phiếu gọi món khách hàng */
     .stage-wrapper {
       position: relative;
@@ -325,11 +382,69 @@
     .asset-loader-bar.done {
       opacity: 0;
     }
+    .welcome-sound-pill {
+      position: absolute;
+      left: 50%;
+      bottom: 8px;
+      transform: translateX(-50%);
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: rgba(20, 12, 8, 0.86);
+      border: 1px solid rgba(253, 224, 71, 0.55);
+      color: var(--amber-soft);
+      font-size: 11.5px;
+      font-weight: 700;
+      white-space: nowrap;
+      max-width: 94%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      pointer-events: none;
+      transition: opacity 0.3s ease;
+    }
+    .welcome-sound-pill.hidden {
+      opacity: 0;
+    }
+    .guide-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 8px;
+      margin: 10px 0;
+    }
+    .guide-card {
+      padding: 10px;
+      border-radius: 10px;
+      background: #311e13;
+      border: 1px solid #573620;
+      font-size: 12px;
+      line-height: 1.45;
+      color: var(--text-muted);
+    }
+    .guide-card strong {
+      display: block;
+      color: var(--amber-soft);
+      margin-bottom: 3px;
+    }
     #asset-loader-fill {
       height: 100%;
       width: 100%;
       background: linear-gradient(90deg, #f59e0b, #fde047);
       transition: width 0.15s ease;
+    }
+    @media (max-width: 560px) {
+      .hud-actions {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        width: 100%;
+      }
+      .hud-actions::-webkit-scrollbar {
+        display: none;
+      }
+      .hud-btn {
+        flex: 0 0 auto;
+        white-space: nowrap;
+      }
     }
     @media (max-width: 420px) {
       .top-hud {
@@ -578,6 +693,48 @@
       background: #271810;
       cursor: default;
     }
+    .settings-panel {
+      margin-top: 14px;
+      padding: 12px;
+      border-radius: 12px;
+      background: #2c1a10;
+      border: 1px solid #573620;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      font-size: 12.5px;
+    }
+    .settings-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .settings-slider-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 1 1 180px;
+    }
+    .settings-slider {
+      flex: 1;
+      min-height: 44px;
+      accent-color: #f59e0b;
+      cursor: pointer;
+    }
+    .save-code-input {
+      flex: 1 1 200px;
+      min-height: 44px;
+      padding: 8px 10px;
+      border-radius: 9px;
+      border: 1px solid #633e26;
+      background: #1a100a;
+      color: var(--text-warm);
+      font-size: 12px;
+      user-select: text;
+      -webkit-user-select: text;
+    }
     .danger-reset-row {
       margin-top: 14px;
       padding-top: 10px;
@@ -618,12 +775,15 @@
         <span class="hud-pill" id="hud-level">⭐ Cấp 1 (0/45 XP)</span>
       </div>
       <div class="hud-actions">
+        <button type="button" class="hud-btn" id="btn-open-guide" aria-label="Mở Hướng Dẫn Nhanh 4 Trạm (phím H)">📖 Hướng Dẫn</button>
         <button type="button" class="hud-btn" id="btn-open-shop" aria-label="Mở Cửa Hàng Trang Trí và Sổ Khách (phím S)">🏮 Trang Trí & Sổ Khách</button>
         <button type="button" class="hud-btn" id="btn-ambience-toggle" aria-label="Bật hoặc tắt tiếng Mưa và nhạc Lo-Fi">🌧️ Mưa & Lo-Fi: Bật</button>
         <button type="button" class="hud-btn" id="btn-audio-toggle" aria-label="Bật hoặc tắt âm thanh ASMR (phím M)">🔊 ASMR: Bật</button>
         <button type="button" class="hud-btn" id="btn-sandbox-toggle" aria-label="Bật chế độ thử đủ 4 trạm">🧪 Thử Đủ 4 Trạm (Lv.12)</button>
       </div>
     </header>
+
+    <div class="night-quests-bar" id="night-quests-bar" aria-label="Nhiệm vụ ca đêm"></div>
 
     <div class="workspace-split">
       <section class="stage-wrapper" aria-label="Sân khấu quán ăn đêm 2.5D">
@@ -637,6 +797,9 @@
           <div class="patience-bar-track">
             <div id="order-patience-fill"></div>
           </div>
+        </div>
+        <div class="welcome-sound-pill" id="welcome-sound-pill" aria-hidden="true">
+          🏮 Chạm bất kỳ đâu để bật âm thanh ASMR mưa đêm & bắt đầu phục vụ
         </div>
         <div class="asset-loader-bar" id="asset-loader-bar" aria-hidden="true">
           <div id="asset-loader-fill"></div>
@@ -662,10 +825,75 @@
         <button type="button" class="hud-btn" id="btn-close-shop" aria-label="Đóng cửa hàng">Đóng ✕</button>
       </div>
       <div id="shop-upgrades-list"></div>
+      <h3 style="margin:14px 0 8px;color:#fde68a;" id="achievements-heading">🏆 Thành Tựu Hẻm Nhỏ</h3>
+      <div id="achievements-list" class="achievements-grid"></div>
       <h3 style="margin:14px 0 8px;color:#fde68a;">📖 Sổ Ký Ức Khách Quen Hẻm Nhỏ</h3>
       <div id="customer-memories-list"></div>
+      <h3 style="margin:14px 0 8px;color:#fde68a;">⚙️ Cài Đặt Nhanh & Chuyển Máy (Save Code)</h3>
+      <div class="settings-panel">
+        <div class="settings-row">
+          <span>Chế độ kết xuất đồ họa:</span>
+          <button type="button" class="hud-btn" id="btn-toggle-graphics">🖼️ Đồ Họa: 55 Ảnh WebP</button>
+        </div>
+        <div class="settings-row">
+          <label for="slider-sfx-vol">🔊 Âm lượng ASMR: <strong id="val-sfx-vol">100%</strong></label>
+          <div class="settings-slider-wrap">
+            <input type="range" id="slider-sfx-vol" class="settings-slider" min="0" max="100" step="5" value="100" />
+          </div>
+        </div>
+        <div class="settings-row">
+          <label for="slider-amb-vol">🌧️ Mưa & Lo-Fi: <strong id="val-amb-vol">100%</strong></label>
+          <div class="settings-slider-wrap">
+            <input type="range" id="slider-amb-vol" class="settings-slider" min="0" max="100" step="5" value="100" />
+          </div>
+        </div>
+        <div class="settings-row">
+          <input type="text" id="input-save-code" class="save-code-input" placeholder="Dán mã lưu MAB1:... để khôi phục tiến trình" aria-label="Ô nhập hoặc sao chép mã lưu tiến trình" />
+          <button type="button" class="hud-btn" id="btn-export-save">📤 Xuất Mã Lưu</button>
+          <button type="button" class="hud-btn" id="btn-import-save">📥 Nhập Mã Lưu</button>
+        </div>
+      </div>
       <div class="danger-reset-row">
         <button type="button" class="secondary-action-btn" id="btn-reset-save">🔄 Đặt Lại Tiến Trình Quán</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="guide-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Hướng Dẫn Chế Biến 4 Trạm và Phím Tắt">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3 style="margin:0;color:#fde68a;">📖 Sổ Tay Đứng Bếp — Tiệm Ăn Đêm Hẻm Nhỏ</h3>
+        <button type="button" class="hud-btn" id="btn-close-guide" aria-label="Đóng hướng dẫn">Đóng ✕</button>
+      </div>
+      <div class="guide-grid">
+        <div class="guide-card">
+          <strong>🍜 Trạm 1: Mì & Phở Nóng (Mở từ Cấp 1)</strong>
+          Chọn Cốt sợi → Chan Nước hầm → Gắp đúng 1–4 Topping theo phiếu → bấm <b>+ Đặt Lên Khay</b>.
+        </div>
+        <div class="guide-card">
+          <strong>🍢 Trạm 2: Nướng Than Hồng (Mở Cấp 4)</strong>
+          Đặt xiên/bánh lên vỉ → canh <b>Mặt A 68–88% (vùng xanh)</b> → bấm <b>Lật Mặt</b> nướng Mặt B → Quét Sốt bóng & Mè rang.
+        </div>
+        <div class="guide-card">
+          <strong>🍤 Trạm 3: Chảo Chiên Giòn (Mở Cấp 8)</strong>
+          Chọn món vào giỏ → <b>Hạ Giỏ 180°C</b> → <b>Nâng Giỏ</b> đúng vùng <b>70–90%</b> → Áo sốt/bột lắc trước khi đặt lên khay.
+        </div>
+        <div class="guide-card">
+          <strong>🧋 Trạm 4: Quầy Pha Nước (Mở Cấp 12)</strong>
+          Rót nền Ombre → Xúc Đá & thả Topping → bấm <b>Kéo Cần Dập Nắp Ly!</b> để niêm kín miệng ly.
+        </div>
+      </div>
+      <div class="guide-card" style="margin-bottom:10px;">
+        <strong>✨ Mẹo Kiếm Nhiều Xu & Điểm Tuyệt Hảo</strong>
+        • Chạm thẳng vào từng món trên <b>Phiếu Gọi Món</b> để nhảy nhanh tới Trạm tương ứng.<br />
+        • Giao đủ <b>Khay Combo</b> thưởng <b>+25%</b>, giờ <b>Mưa Rào 22:00</b> thưởng <b>+15%</b>, <b>Khách Quen (≥3 lần)</b> thưởng <b>+15% Tip</b>, <b>Món Tủ +10%</b> và <b>Chuỗi Nóng +3%..+15%</b>.
+      </div>
+      <div class="guide-card" style="margin-bottom:12px;">
+        <strong>⌨️ Phím Tắt Nhanh Trên Máy Tính</strong>
+        <code>1–4</code>: Chuyển Trạm • <code>Enter</code>: Giao Khay • <code>R</code>: Làm lại món • <code>S</code>: Cửa Hàng • <code>H</code>: Hướng Dẫn • <code>M</code>: Bật/Tắt ASMR • <code>Esc</code>: Đóng bảng.
+      </div>
+      <div style="text-align:center;">
+        <button type="button" class="serve-customer-btn" id="btn-guide-start">🏮 Đã Hiểu — Tiếp Tục Đứng Bếp!</button>
       </div>
     </div>
   </div>
@@ -806,9 +1034,18 @@ class AssetLoader {
     };
     notify();
 
+    const isPortalIframe = Boolean(
+      (window).PokiSDK ||
+        (window).CrazyGames
+    );
+
     for (const entry of ASSET_MANIFEST) {
       const img = new Image();
+      let retriedPublicPrefix = false;
+      let settledThis = false;
       const finalize = (ok) => {
+        if (settledThis) return;
+        settledThis = true;
         if (ok && img.naturalWidth > 0) {
           this.images.set(entry.key, img);
           this.loaded += 1;
@@ -817,7 +1054,14 @@ class AssetLoader {
         notify();
       };
       img.onload = () => finalize(true);
-      img.onerror = () => finalize(false);
+      img.onerror = () => {
+        if (!retriedPublicPrefix && !isPortalIframe) {
+          retriedPublicPrefix = true;
+          img.src = `./public/${entry.relativePath}`;
+          return;
+        }
+        finalize(false);
+      };
       img.src = `./${entry.relativePath}`;
     }
   }
@@ -1133,10 +1377,10 @@ const DEV_SANDBOX_ENABLED = true;
 const DEV_SANDBOX_TOGGLE_VISIBLE = DEV_SANDBOX_ENABLED;
 
 /**
- * Đổi thành true sau khi bạn đã chép đè bộ 55 ảnh .webp Bán tả thực cao cấp (tạo từ ASSET_PIPELINE_55_WEBP_PROMPTS.md)
- * vào thư mục public/assets/ để DioramaStage ưu tiên kết xuất trực tiếp sprite .webp thay cho lớp vẽ thủ tục mẫu.
+ * Bật kết xuất trực tiếp bộ 55 ảnh .webp Bán tả thực phân lớp trong public/assets/;
+ * tự động fallback tức thì về lớp vẽ Canvas thủ tục khi mở file:// độc lập hoặc tệp đang tải.
  */
-const USE_CUSTOM_WEBP_SPRITES = false;
+const USE_CUSTOM_WEBP_SPRITES = true;
 
 /**
  * Ngưỡng XP tích lũy để đạt từng Cấp độ (Cấp 1 -> Cấp 15)
@@ -1282,6 +1526,50 @@ const DECOR_UPGRADES_CONFIG = [
 
 // --- Module: src/state/GameCore.ts ---
 const MAX_TRAY_ITEMS = 4;
+const ACHIEVEMENTS_CONFIG = [
+  {
+    id: 'first_bowl',
+    title: 'Bát Mì Đầu Tiên',
+    description: 'Phục vụ đạt chuẩn vị khách đêm đầu tiên của quán.',
+    rewardCoins: 25,
+    icon: '🍜'
+  },
+  {
+    id: 'night_owl_3',
+    title: 'Chủ Quán Thâu Đêm',
+    description: 'Giữ ánh đèn hẻm nhỏ sáng tới Đêm thứ 3.',
+    rewardCoins: 60,
+    icon: '🌙'
+  },
+  {
+    id: 'hot_streak_5',
+    title: 'Tay Bếp Thần Tốc',
+    description: 'Đạt chuỗi phục vụ hài lòng liên tiếp x5.',
+    rewardCoins: 80,
+    icon: '🔥'
+  },
+  {
+    id: 'perfectionist_10',
+    title: 'Chuẩn Vị 10/10',
+    description: 'Đạt 10 đơn hàng hoàn hảo (>= 90% độ chuẩn).',
+    rewardCoins: 100,
+    icon: '⭐'
+  },
+  {
+    id: 'cozy_decorator',
+    title: 'Hẻm Nhỏ Ấm Cúng',
+    description: 'Trang bị ít nhất 4 món Decor hoặc Thiết bị bếp.',
+    rewardCoins: 120,
+    icon: '🏮'
+  },
+  {
+    id: 'four_stations_master',
+    title: 'Bậc Thầy 4 Trạm',
+    description: 'Đạt Cấp 12 mở khóa trọn vẹn cả 4 Trạm bếp.',
+    rewardCoins: 200,
+    icon: '👑'
+  }
+];
 
 
 /**
@@ -1501,6 +1789,7 @@ function evaluateTrayAgainstOrder(
       earnedCoins: 0,
       tipCoins: 0,
       comboBonusCoins: 0,
+      vipBonusCoins: 0,
       earnedXp: 0,
       feedbackText: 'Khay đang trống! Hãy chế biến món đặt lên khay trước khi giao.'
     };
@@ -1595,6 +1884,7 @@ function evaluateTrayAgainstOrder(
       earnedCoins: consolation,
       tipCoins: 0,
       comboBonusCoins: 0,
+      vipBonusCoins: 0,
       earnedXp: consolation > 0 ? 4 : 1,
       feedbackText:
         bestMatchedCount < totalRequested
@@ -1615,10 +1905,13 @@ function evaluateTrayAgainstOrder(
     goldenTipBonus;
   const tipCoins = Math.round(rawTip * (1 + bonuses.tipBonusPct / 100));
   const comboBonusCoins = order.isCombo && totalRequested >= 2 ? Math.round(earnedCoins * 0.25) : 0;
-  const earnedXp = Math.round(14 + totalRequested * 9 + (accuracyScore >= 90 ? 8 : 2));
+  const vipBonusCoins = Boolean(order.isVip) && accuracyScore >= 90 ? Math.round(earnedCoins * 0.5) : 0;
+  const earnedXp = Math.round(14 + totalRequested * 9 + (accuracyScore >= 90 ? 8 : 2) + (vipBonusCoins > 0 ? 10 : 0));
 
   let feedbackText = 'Ngon vừa miệng! Khách hài lòng gật đầu.';
-  if (accuracyScore >= 92) {
+  if (vipBonusCoins > 0) {
+    feedbackText = '👑 KHÁCH VIP TÂM ĐẮC! Phục vụ xuất sắc nhận thưởng x1.5 doanh thu!';
+  } else if (accuracyScore >= 92) {
     feedbackText = order.isCombo
       ? 'COMBO HOÀN HẢO! Nóng - Giòn - Mát chuẩn vị 10/10 (+25% Thưởng Combo)!'
       : 'TUYỆT HẢO! Hương vị & độ lửa chuẩn bậc thầy quán đêm!';
@@ -1635,6 +1928,7 @@ function evaluateTrayAgainstOrder(
     earnedCoins,
     tipCoins,
     comboBonusCoins,
+    vipBonusCoins,
     earnedXp,
     feedbackText
   };
@@ -1722,12 +2016,17 @@ function generateCustomerOrder(
   sandboxUnlockAll,
   ownedUpgrades = [],
   rng = Math.random,
-  excludeCustomerId) {
+  excludeCustomerId,
+  isVip = false) {
   const unlocked = getUnlockedStations(level, sandboxUnlockAll);
   const bonuses = computeUpgradeBonuses(ownedUpgrades);
-  const candidateCustomers = excludeCustomerId
-    ? CUSTOMERS_STORY_CONFIG.filter((c) => c.id !== excludeCustomerId)
+  const vipPreferredIds = new Set(['chef_kenji', 'streamer_miu', 'musician_khoa', 'office_ha']);
+  const basePool = isVip
+    ? CUSTOMERS_STORY_CONFIG.filter((c) => vipPreferredIds.has(c.id))
     : CUSTOMERS_STORY_CONFIG;
+  const candidateCustomers = excludeCustomerId
+    ? basePool.filter((c) => c.id !== excludeCustomerId)
+    : basePool;
   const customer = pickRandom(
     candidateCustomers.length > 0 ? candidateCustomers : CUSTOMERS_STORY_CONFIG,
     rng
@@ -1754,12 +2053,21 @@ function generateCustomerOrder(
     shuffledStations[i] = shuffledStations[j];
     shuffledStations[j] = tmp;
   }
+  // Ưu tiên món thuộc trạm tủ của khách (nếu trạm đó đã mở khóa) khoảng 55% để tăng tính cá nhân hóa
+  if (unlocked.includes(customer.favoriteStation) && rng() < 0.55) {
+    const favIdx = shuffledStations.indexOf(customer.favoriteStation);
+    if (favIdx > 0) {
+      const fav = shuffledStations[favIdx];
+      shuffledStations[favIdx] = shuffledStations[0];
+      shuffledStations[0] = fav;
+    }
+  }
   for (let i = 0; i < itemCount; i++) {
     const st = shuffledStations[i % shuffledStations.length];
     items.push(buildRequestedDishForStation(st, rng));
   }
 
-  const extraComboTime = (itemCount - 1) * 18;
+  const extraComboTime = (itemCount - 1) * 18 + (isVip ? 8 : 0);
   const maxPatienceSec = Math.round(
     (customer.basePatienceSec + extraComboTime) * (1 + bonuses.patienceBonusPct / 100)
   );
@@ -1770,19 +2078,144 @@ function generateCustomerOrder(
     customerId: customer.id,
     items,
     isCombo: itemCount >= 2,
+    isVip,
     maxPatienceSec,
     remainingPatienceSec: maxPatienceSec,
     greetingLine: pickRandom(customer.greetings, rng)
   };
 }
 
+/**
+ * Sinh 2 Nhiệm Vụ Ca Đêm phù hợp 100% với các Trạm đã mở khóa ở cấp độ hiện tại
+ */
+function generateNightQuests(
+  level,
+  sandboxUnlockAll,
+  nightNumber,
+  rng = Math.random) {
+  const unlocked = getUnlockedStations(level, sandboxUnlockAll);
+  const candidates = [
+    {
+      id: `q_perf_${nightNumber}`,
+      kind: 'perfect_orders',
+      title: '2 đơn Hoàn Hảo (>=90%)',
+      target: 2,
+      progress: 0,
+      rewardCoins: 35,
+      rewardXp: 24,
+      claimed: false
+    },
+    {
+      id: `q_fast_${nightNumber}`,
+      kind: 'fast_serve',
+      title: 'Giao nhanh 3 đơn (>55% kiên nhẫn)',
+      target: 3,
+      progress: 0,
+      rewardCoins: 32,
+      rewardXp: 20,
+      claimed: false
+    },
+    {
+      id: `q_streak_${nightNumber}`,
+      kind: 'streak_reach',
+      title: 'Đạt chuỗi hài lòng x3',
+      target: 3,
+      progress: 0,
+      rewardCoins: 38,
+      rewardXp: 22,
+      claimed: false
+    }
+  ];
+
+  if (unlocked.length >= 2) {
+    candidates.push({
+      id: `q_combo_${nightNumber}`,
+      kind: 'combo_orders',
+      title: '2 Khay Combo đa món',
+      target: 2,
+      progress: 0,
+      rewardCoins: 52,
+      rewardXp: 30,
+      claimed: false
+    });
+  }
+  if (unlocked.includes('grill') || unlocked.includes('fryer')) {
+    candidates.push({
+      id: `q_gold_${nightNumber}`,
+      kind: 'golden_heat',
+      title: '2 món chuẩn Golden Zone',
+      target: 2,
+      progress: 0,
+      rewardCoins: 46,
+      rewardXp: 26,
+      claimed: false
+    });
+  }
+
+  for (let i = candidates.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = candidates[i];
+    candidates[i] = candidates[j];
+    candidates[j] = tmp;
+  }
+  return candidates.slice(0, 2);
+}
+function advanceNightQuests(
+  quests,
+  evt) {
+  const newlyCompleted = [];
+  if (!evt.isPass) return newlyCompleted;
+
+  for (const q of quests) {
+    if (q.claimed) continue;
+    if (q.kind === 'perfect_orders' && evt.accuracyScore >= 90) {
+      q.progress = Math.min(q.target, q.progress + 1);
+    } else if (q.kind === 'combo_orders' && evt.isCombo) {
+      q.progress = Math.min(q.target, q.progress + 1);
+    } else if (q.kind === 'golden_heat' && evt.goldenZoneHits > 0) {
+      q.progress = Math.min(q.target, q.progress + evt.goldenZoneHits);
+    } else if (q.kind === 'fast_serve' && evt.patienceRatio01 >= 0.55) {
+      q.progress = Math.min(q.target, q.progress + 1);
+    } else if (q.kind === 'streak_reach') {
+      q.progress = Math.min(q.target, Math.max(q.progress, evt.currentStreak));
+    }
+
+    if (q.progress >= q.target && !q.claimed) {
+      q.claimed = true;
+      newlyCompleted.push(q);
+    }
+  }
+  return newlyCompleted;
+}
+function evaluateNewAchievements(save) {
+  const owned = new Set(save.unlockedAchievements);
+  const newlyUnlocked = [];
+  for (const ach of ACHIEVEMENTS_CONFIG) {
+    if (owned.has(ach.id)) continue;
+    let met = false;
+    if (ach.id === 'first_bowl') met = save.totalServed >= 1;
+    else if (ach.id === 'night_owl_3') met = save.nightNumber >= 3;
+    else if (ach.id === 'hot_streak_5') met = save.bestStreak >= 5;
+    else if (ach.id === 'perfectionist_10') met = save.perfectServed >= 10;
+    else if (ach.id === 'cozy_decorator') met = save.ownedUpgrades.length >= 4;
+    else if (ach.id === 'four_stations_master') met = save.level >= 12;
+
+    if (met) {
+      newlyUnlocked.push(ach);
+    }
+  }
+  return newlyUnlocked;
+}
+
 // --- Module: src/state/SaveManager.ts ---
 const SAVE_STORAGE_KEY = 'tiem_an_dem_save_v1';
 const SAVE_BACKUP_KEY = 'tiem_an_dem_save_backup_v1';
+const SAVE_CODE_PREFIX = 'MAB1:';
 
 
 const VALID_UPGRADE_IDS = new Set(DECOR_UPGRADES_CONFIG.map((u) => u.id));
 const VALID_CUSTOMER_IDS = new Set(CUSTOMERS_STORY_CONFIG.map((c) => c.id));
+const VALID_ACHIEVEMENT_IDS = new Set(ACHIEVEMENTS_CONFIG.map((a) => a.id));
 function computeLegacySaveChecksum(data) {
   const payload = `${data.version}|${data.coins}|${data.xp}|${data.level}|${data.nightNumber}|${data.totalServed}|${data.perfectServed}|${data.ownedUpgrades.slice().sort().join(',')}`;
   let hash = 2166136261;
@@ -1814,11 +2247,15 @@ function createDefaultSave() {
     currentStreak: 0,
     bestStreak: 0,
     ownedUpgrades: [],
+    unlockedAchievements: [],
     customerVisits: {},
     customerPerfects: {},
     sandboxUnlockAll: false,
     audioEnabled: true,
-    ambienceEnabled: true
+    ambienceEnabled: true,
+    sfxVolume: 100,
+    ambienceVolume: 100,
+    useWebpSprites: USE_CUSTOM_WEBP_SPRITES
   };
   return {
     ...base,
@@ -1867,6 +2304,17 @@ function sanitizeSaveData(raw) {
     }
   }
 
+  const unlockedAchievements = [];
+  if (Array.isArray(obj['unlockedAchievements'])) {
+    const seenAch = new Set();
+    for (const item of obj['unlockedAchievements']) {
+      if (typeof item === 'string' && VALID_ACHIEVEMENT_IDS.has(item) && !seenAch.has(item)) {
+        seenAch.add(item);
+        unlockedAchievements.push(item);
+      }
+    }
+  }
+
   const customerVisits = {};
   if (obj['customerVisits'] && typeof obj['customerVisits'] === 'object') {
     const rawVisits = obj['customerVisits'];
@@ -1891,6 +2339,10 @@ function sanitizeSaveData(raw) {
   const sandboxUnlockAll = typeof obj['sandboxUnlockAll'] === 'boolean' ? obj['sandboxUnlockAll'] : false;
   const audioEnabled = typeof obj['audioEnabled'] === 'boolean' ? obj['audioEnabled'] : true;
   const ambienceEnabled = typeof obj['ambienceEnabled'] === 'boolean' ? obj['ambienceEnabled'] : true;
+  const sfxVolume = sanitizeInt(obj['sfxVolume'], 100, 0, 100);
+  const ambienceVolume = sanitizeInt(obj['ambienceVolume'], 100, 0, 100);
+  const useWebpSprites =
+    typeof obj['useWebpSprites'] === 'boolean' ? obj['useWebpSprites'] : USE_CUSTOM_WEBP_SPRITES;
 
   const cleanBase = {
     version: 1,
@@ -1904,17 +2356,108 @@ function sanitizeSaveData(raw) {
     currentStreak,
     bestStreak,
     ownedUpgrades,
+    unlockedAchievements,
     customerVisits,
     customerPerfects,
     sandboxUnlockAll,
     audioEnabled,
-    ambienceEnabled
+    ambienceEnabled,
+    sfxVolume,
+    ambienceVolume,
+    useWebpSprites
   };
 
   return {
     ...cleanBase,
     checksum: computeSaveChecksum(cleanBase)
   };
+}
+
+
+
+function encodeUtf8ToBase64(text) {
+  if (typeof btoa === 'function' && typeof TextEncoder === 'function') {
+    const bytes = new TextEncoder().encode(text);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) {
+      bin += String.fromCharCode(bytes[i]);
+    }
+    return btoa(bin);
+  }
+  const g = globalThis;
+  if (g.Buffer) {
+    return g.Buffer.from(text, 'utf8').toString('base64');
+  }
+  return '';
+}
+
+function decodeBase64ToUtf8(b64) {
+  try {
+    if (typeof atob === 'function' && typeof TextDecoder === 'function') {
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) {
+        bytes[i] = bin.charCodeAt(i);
+      }
+      return new TextDecoder().decode(bytes);
+    }
+    const g = globalThis;
+    if (g.Buffer) {
+      return g.Buffer.from(b64, 'base64').toString('utf8');
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+function verifySaveJsonString(jsonStr) {
+  if (!jsonStr) return null;
+  try {
+    const parsed = JSON.parse(jsonStr);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const rec = parsed;
+    const sanitized = sanitizeSaveData(parsed);
+
+    // Kiểm tra chữ ký checksum (hỗ trợ nâng cấp mượt từ bản lưu v1.3 trước đó, vẫn chặn giả mạo/hỏng)
+    if (typeof rec['checksum'] === 'number' && Number.isFinite(rec['checksum'])) {
+      const rawLevel = typeof rec['level'] === 'number' ? rec['level'] : sanitized.level;
+      const candidateBase = {
+        ...sanitized,
+        level: Math.floor(rawLevel)
+      };
+      const storedSum = rec['checksum'] >>> 0;
+      const expected = computeSaveChecksum(candidateBase);
+      const expectedLegacy = computeLegacySaveChecksum(candidateBase);
+      if (storedSum !== expected && storedSum !== expectedLegacy) {
+        return null;
+      }
+    } else {
+      return null;
+    }
+    return sanitized;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Xuất chuỗi mã lưu an toàn có checksum để chuyển tiến trình quán giữa điện thoại & PC
+ */
+function exportSaveCode(data) {
+  const clean = sanitizeSaveData(data);
+  return `${SAVE_CODE_PREFIX}${encodeUtf8ToBase64(JSON.stringify(clean))}`;
+}
+
+/**
+ * Giải mã & xác thực checksum chuỗi mã lưu; trả về null nếu chuỗi hỏng hoặc bị giả mạo
+ */
+function importSaveCode(code) {
+  const trimmed = code.trim();
+  if (!trimmed.startsWith(SAVE_CODE_PREFIX)) return null;
+  const payload = trimmed.slice(SAVE_CODE_PREFIX.length).replace(/\s+/g, '');
+  if (!payload) return null;
+  const jsonStr = decodeBase64ToUtf8(payload);
+  return verifySaveJsonString(jsonStr);
 }
 class SaveManager {
   storage;
@@ -1943,33 +2486,7 @@ class SaveManager {
   }
 
   tryParseAndVerify(jsonStr) {
-    if (!jsonStr) return null;
-    try {
-      const parsed = JSON.parse(jsonStr);
-      if (!parsed || typeof parsed !== 'object') return null;
-      const rec = parsed;
-      const sanitized = sanitizeSaveData(parsed);
-
-      // Kiểm tra chữ ký checksum (hỗ trợ nâng cấp mượt từ bản lưu v1.3 trước đó, vẫn chặn giả mạo/hỏng)
-      if (typeof rec['checksum'] === 'number' && Number.isFinite(rec['checksum'])) {
-        const rawLevel = typeof rec['level'] === 'number' ? rec['level'] : sanitized.level;
-        const candidateBase = {
-          ...sanitized,
-          level: Math.floor(rawLevel)
-        };
-        const storedSum = rec['checksum'] >>> 0;
-        const expected = computeSaveChecksum(candidateBase);
-        const expectedLegacy = computeLegacySaveChecksum(candidateBase);
-        if (storedSum !== expected && storedSum !== expectedLegacy) {
-          return null;
-        }
-      } else {
-        return null;
-      }
-      return sanitized;
-    } catch {
-      return null;
-    }
+    return verifySaveJsonString(jsonStr);
   }
 
   load() {
@@ -2164,14 +2681,22 @@ class ProceduralAsmrAudio {
   ctx = null;
   enabled = true;
   ambienceEnabled = true;
+  sfxVolume01 = 1.0;
+  ambienceVolume01 = 1.0;
   rainGain = null;
   isPausedByVisibility = false;
   lofiTimer = null;
   chordStep = 0;
 
-  constructor(initialEnabled = true, initialAmbience = true) {
+  constructor(
+    initialEnabled = true,
+    initialAmbience = true,
+    initialSfxPct = 100,
+    initialAmbPct = 100) {
     this.enabled = initialEnabled;
     this.ambienceEnabled = initialAmbience;
+    this.sfxVolume01 = Math.min(1, Math.max(0, initialSfxPct / 100));
+    this.ambienceVolume01 = Math.min(1, Math.max(0, initialAmbPct / 100));
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', () => {
         if (document.hidden) {
@@ -2196,6 +2721,17 @@ class ProceduralAsmrAudio {
     this.syncAmbienceGain();
   }
 
+  setSfxVolume(pct) {
+    const safe = Number.isFinite(pct) ? pct : 100;
+    this.sfxVolume01 = Math.min(1, Math.max(0, safe / 100));
+  }
+
+  setAmbienceVolume(pct) {
+    const safe = Number.isFinite(pct) ? pct : 100;
+    this.ambienceVolume01 = Math.min(1, Math.max(0, safe / 100));
+    this.syncAmbienceGain();
+  }
+
   isEnabled() {
     return this.enabled;
   }
@@ -2207,11 +2743,18 @@ class ProceduralAsmrAudio {
   syncAmbienceGain() {
     if (!this.ctx || !this.rainGain) return;
     const active = this.enabled && this.ambienceEnabled && !this.isPausedByVisibility;
-    this.rainGain.gain.setTargetAtTime(active ? 0.032 : 0, this.ctx.currentTime, 0.12);
+    const targetGain = active ? 0.032 * this.ambienceVolume01 : 0;
+    this.rainGain.gain.setTargetAtTime(targetGain, this.ctx.currentTime, 0.12);
   }
 
   canPlaySfx() {
-    return Boolean(this.enabled && !this.isPausedByVisibility && this.ctx && this.ctx.state === 'running');
+    return Boolean(
+      this.enabled &&
+        this.sfxVolume01 > 0.005 &&
+        !this.isPausedByVisibility &&
+        this.ctx &&
+        this.ctx.state === 'running'
+    );
   }
 
   unlockOnUserGesture() {
@@ -2270,7 +2813,7 @@ class ProceduralAsmrAudio {
     filter.frequency.value = 640;
 
     const gain = this.ctx.createGain();
-    gain.gain.value = this.enabled && this.ambienceEnabled ? 0.032 : 0;
+    gain.gain.value = this.enabled && this.ambienceEnabled ? 0.032 * this.ambienceVolume01 : 0;
 
     noise.connect(filter);
     filter.connect(gain);
@@ -2289,7 +2832,14 @@ class ProceduralAsmrAudio {
       [130.81, 164.81, 196.0, 246.94]
     ];
     this.lofiTimer = window.setInterval(() => {
-      if (!this.ambienceEnabled || !this.canPlaySfx() || !this.ctx) {
+      if (
+        !this.enabled ||
+        !this.ambienceEnabled ||
+        this.ambienceVolume01 <= 0.005 ||
+        this.isPausedByVisibility ||
+        !this.ctx ||
+        this.ctx.state !== 'running'
+      ) {
         return;
       }
       const notes = chords[this.chordStep % chords.length];
@@ -2300,6 +2850,7 @@ class ProceduralAsmrAudio {
       lp.frequency.value = 920;
       lp.connect(this.ctx.destination);
 
+      const peakChordGain = Math.max(0.0002, 0.011 * this.ambienceVolume01);
       for (let idx = 0; idx < notes.length; idx++) {
         const freq = notes[idx];
         const startAt = now + idx * 0.045; // Rải phím nhẹ như Electric Piano
@@ -2315,7 +2866,7 @@ class ProceduralAsmrAudio {
         overGain.gain.setValueAtTime(0.14, startAt);
 
         gain.gain.setValueAtTime(0.0001, startAt);
-        gain.gain.exponentialRampToValueAtTime(0.011, startAt + 0.14);
+        gain.gain.exponentialRampToValueAtTime(peakChordGain, startAt + 0.14);
         gain.gain.exponentialRampToValueAtTime(0.0001, startAt + 2.55);
 
         osc.connect(gain);
@@ -2338,8 +2889,8 @@ class ProceduralAsmrAudio {
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(pitch, now);
     osc.frequency.exponentialRampToValueAtTime(pitch * 1.45, now + 0.08);
-    gain.gain.setValueAtTime(0.055, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    gain.gain.setValueAtTime(Math.max(0.001, 0.055 * this.sfxVolume01), now);
+    gain.gain.exponentialRampToValueAtTime(0.0005, now + 0.1);
     osc.connect(gain);
     gain.connect(this.ctx.destination);
     osc.start(now);
@@ -2399,9 +2950,9 @@ class ProceduralAsmrAudio {
         const gain = this.ctx.createGain();
         osc.type = 'sine';
         osc.frequency.setValueAtTime(f, now);
-        gain.gain.setValueAtTime(0.001, now);
-        gain.gain.exponentialRampToValueAtTime(0.055, now + 0.015);
-        gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.32);
+        gain.gain.setValueAtTime(0.0005, now);
+        gain.gain.exponentialRampToValueAtTime(Math.max(0.001, 0.055 * this.sfxVolume01), now + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0005, now + 0.32);
         osc.connect(gain);
         gain.connect(this.ctx.destination);
         osc.start(now);
@@ -2452,10 +3003,11 @@ class ProceduralAsmrAudio {
     filter.frequency.exponentialRampToValueAtTime(Math.max(80, endFreq), now + durationSec);
     filter.Q.value = qVal;
 
+    const scaledPeak = Math.max(0.001, peakGain * this.sfxVolume01);
     const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.exponentialRampToValueAtTime(peakGain, now + 0.025);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + durationSec);
+    gain.gain.setValueAtTime(0.0005, now);
+    gain.gain.exponentialRampToValueAtTime(scaledPeak, now + 0.025);
+    gain.gain.exponentialRampToValueAtTime(0.0005, now + durationSec);
 
     src.connect(filter);
     filter.connect(gain);
@@ -2805,9 +3357,11 @@ class DioramaStage {
   lightningFlashAlpha = 0;
   nextLightningSec = 9;
   reducedMotion = false;
+  useWebpSprites = USE_CUSTOM_WEBP_SPRITES;
   ownedSetCache = new Set();
   ownedCacheKey = '';
   assetLoader = new AssetLoader();
+  onAssetProgressCb = null;
   customerEntranceAnim = 0;
   customerStaySec = 0;
   lastOrderId = '';
@@ -2819,8 +3373,13 @@ class DioramaStage {
   departingCustomer = null;
   resizeFrameCounter = 0;
 
-  constructor(canvas, onAssetProgress) {
+  constructor(
+    canvas,
+    onAssetProgress,
+    initialUseWebp = USE_CUSTOM_WEBP_SPRITES) {
     this.canvas = canvas;
+    this.useWebpSprites = initialUseWebp;
+    this.onAssetProgressCb = onAssetProgress ?? null;
     const context = canvas.getContext('2d');
     if (!context) {
       throw new Error('Trình duyệt không hỗ trợ Canvas 2D.');
@@ -2856,13 +3415,20 @@ class DioramaStage {
       });
     }
 
-    this.assetLoader.preloadAll(USE_CUSTOM_WEBP_SPRITES, onAssetProgress);
+    this.assetLoader.preloadAll(this.useWebpSprites, onAssetProgress);
     if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
       try {
         this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       } catch {
         this.reducedMotion = false;
       }
+    }
+  }
+
+  setUseWebpSprites(enabled) {
+    this.useWebpSprites = enabled;
+    if (enabled) {
+      this.assetLoader.preloadAll(true, this.onAssetProgressCb ?? undefined);
     }
   }
 
@@ -2973,7 +3539,7 @@ class DioramaStage {
     drawH,
     withShadow = true,
     withWarmTint = true) {
-    if (!USE_CUSTOM_WEBP_SPRITES) return false;
+    if (!this.useWebpSprites) return false;
     const img = this.assetLoader.getImage(assetKey);
     if (!img) return false;
     if (withShadow) {
@@ -3342,85 +3908,104 @@ class DioramaStage {
     w,
     h,
     progress01) {
-    if (this.tryDrawCustomSprite(ctx, 'bg_rainy_alley', w * 0.5, h * 0.33, w, h * 0.66, false)) {
-      return;
-    }
-
     const p = Math.min(1, Math.max(0, progress01));
-    // Chuyển màu mượt theo tiến độ ca đêm: Hoàng hôn -> Đêm sâu -> Sương sớm
-    const sunsetTop = [43, 29, 61];
-    const sunsetBot = [107, 48, 75];
-    const nightTop = [11, 19, 43];
-    const nightBot = [28, 37, 65];
-    const dawnTop = [17, 34, 51];
-    const dawnBot = [39, 64, 89];
+    const drewCustomBg = this.tryDrawCustomSprite(
+      ctx,
+      'bg_rainy_alley',
+      w * 0.5,
+      h * 0.33,
+      w,
+      h * 0.66,
+      false,
+      false
+    );
 
-    let topSky;
-    let botSky;
-    if (p < 0.35) {
-      const t = p / 0.35;
-      topSky = lerpRgb(sunsetTop, nightTop, t);
-      botSky = lerpRgb(sunsetBot, nightBot, t);
-    } else if (p < 0.72) {
-      topSky = lerpRgb(nightTop, nightTop, 0);
-      botSky = lerpRgb(nightBot, nightBot, 0);
+    if (drewCustomBg) {
+      // Phủ lớp sắc thái thời gian ca đêm lên ảnh nền .webp (Hoàng hôn tím ấm -> Đêm sâu -> Sương sớm)
+      let tintCol = 'rgba(11, 19, 43, 0.14)';
+      if (p < 0.35) {
+        tintCol = `rgba(107, 48, 75, ${(0.28 * (1 - p / 0.35)).toFixed(3)})`;
+      } else if (p > 0.72) {
+        tintCol = `rgba(56, 98, 130, ${(0.22 * ((p - 0.72) / 0.28)).toFixed(3)})`;
+      }
+      ctx.fillStyle = tintCol;
+      ctx.fillRect(0, 0, w, h * 0.64);
     } else {
-      const t = (p - 0.72) / 0.28;
-      topSky = lerpRgb(nightTop, dawnTop, t);
-      botSky = lerpRgb(nightBot, dawnBot, t);
+      // Chuyển màu mượt theo tiến độ ca đêm: Hoàng hôn -> Đêm sâu -> Sương sớm
+      const sunsetTop = [43, 29, 61];
+      const sunsetBot = [107, 48, 75];
+      const nightTop = [11, 19, 43];
+      const nightBot = [28, 37, 65];
+      const dawnTop = [17, 34, 51];
+      const dawnBot = [39, 64, 89];
+
+      let topSky;
+      let botSky;
+      if (p < 0.35) {
+        const t = p / 0.35;
+        topSky = lerpRgb(sunsetTop, nightTop, t);
+        botSky = lerpRgb(sunsetBot, nightBot, t);
+      } else if (p < 0.72) {
+        topSky = lerpRgb(nightTop, nightTop, 0);
+        botSky = lerpRgb(nightBot, nightBot, 0);
+      } else {
+        const t = (p - 0.72) / 0.28;
+        topSky = lerpRgb(nightTop, dawnTop, t);
+        botSky = lerpRgb(nightBot, dawnBot, t);
+      }
+
+      const skyGrad = ctx.createLinearGradient(0, 0, 0, h * 0.64);
+      skyGrad.addColorStop(0, topSky);
+      skyGrad.addColorStop(1, botSky);
+      ctx.fillStyle = skyGrad;
+      ctx.fillRect(0, 0, w, h * 0.64);
+
+      // Dãy nhà phố sâu trong hẻm đêm (độ tương phản dịu 40%)
+      ctx.fillStyle = 'rgba(10, 15, 30, 0.74)';
+      ctx.fillRect(w * 0.04, h * 0.11, w * 0.18, h * 0.48);
+      ctx.fillRect(w * 0.22, h * 0.19, w * 0.1, h * 0.36);
+      ctx.fillRect(w * 0.68, h * 0.18, w * 0.1, h * 0.37);
+      ctx.fillRect(w * 0.78, h * 0.1, w * 0.19, h * 0.5);
+
+      // Mặt đường đá ướt phản chiếu ánh đèn neon mờ ảo
+      const roadY = h * 0.46;
+      const roadGrad = ctx.createLinearGradient(0, roadY, 0, h * 0.62);
+      roadGrad.addColorStop(0, 'rgba(15, 23, 42, 0.55)');
+      roadGrad.addColorStop(1, 'rgba(8, 12, 24, 0.82)');
+      ctx.fillStyle = roadGrad;
+      ctx.fillRect(w * 0.07, roadY, w * 0.86, h * 0.16);
+
+      const bokehSpots = [
+        [0.24, 0.25, 28, 'rgba(56, 189, 248, 0.18)', 'rgba(56, 189, 248, 0.12)'],
+        [0.32, 0.31, 20, 'rgba(244, 114, 182, 0.19)', 'rgba(244, 114, 182, 0.11)'],
+        [0.71, 0.25, 26, 'rgba(251, 191, 36, 0.18)', 'rgba(251, 191, 36, 0.12)'],
+        [0.63, 0.33, 18, 'rgba(129, 140, 248, 0.2)', 'rgba(129, 140, 248, 0.11)']
+      ];
+      for (const [bx, by, br, col, refCol] of bokehSpots) {
+        const pulse = 1 + Math.sin(this.timeSec * 1.45 + bx * 10) * 0.09;
+        const gx = w * bx;
+        const gy = h * by;
+        const g = ctx.createRadialGradient(gx, gy, 2, gx, gy, br * pulse);
+        g.addColorStop(0, col);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(gx, gy, br * pulse, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Vệt phản chiếu dài mờ trên mặt đường ướt
+        const shimmer = Math.sin(this.timeSec * 3.1 + bx * 18) * 3;
+        ctx.fillStyle = refCol;
+        ctx.beginPath();
+        ctx.ellipse(gx + shimmer, roadY + h * 0.065, br * 0.45, h * 0.05, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
-    const skyGrad = ctx.createLinearGradient(0, 0, 0, h * 0.64);
-    skyGrad.addColorStop(0, topSky);
-    skyGrad.addColorStop(1, botSky);
-    ctx.fillStyle = skyGrad;
-    ctx.fillRect(0, 0, w, h * 0.64);
-
-    // Ánh chớp xa rất dịu trong cơn mưa rào giữa đêm
+    // Ánh chớp xa rất dịu trong cơn mưa rào giữa đêm (hoạt động cả trên nền .webp lẫn Canvas)
     if (this.lightningFlashAlpha > 0.01) {
       ctx.fillStyle = `rgba(224, 242, 254, ${this.lightningFlashAlpha.toFixed(3)})`;
       ctx.fillRect(0, 0, w, h * 0.64);
-    }
-
-    // Dãy nhà phố sâu trong hẻm đêm (độ tương phản dịu 40%)
-    ctx.fillStyle = 'rgba(10, 15, 30, 0.74)';
-    ctx.fillRect(w * 0.04, h * 0.11, w * 0.18, h * 0.48);
-    ctx.fillRect(w * 0.22, h * 0.19, w * 0.1, h * 0.36);
-    ctx.fillRect(w * 0.68, h * 0.18, w * 0.1, h * 0.37);
-    ctx.fillRect(w * 0.78, h * 0.1, w * 0.19, h * 0.5);
-
-    // Mặt đường đá ướt phản chiếu ánh đèn neon mờ ảo
-    const roadY = h * 0.46;
-    const roadGrad = ctx.createLinearGradient(0, roadY, 0, h * 0.62);
-    roadGrad.addColorStop(0, 'rgba(15, 23, 42, 0.55)');
-    roadGrad.addColorStop(1, 'rgba(8, 12, 24, 0.82)');
-    ctx.fillStyle = roadGrad;
-    ctx.fillRect(w * 0.07, roadY, w * 0.86, h * 0.16);
-
-    const bokehSpots = [
-      [0.24, 0.25, 28, 'rgba(56, 189, 248, 0.18)', 'rgba(56, 189, 248, 0.12)'],
-      [0.32, 0.31, 20, 'rgba(244, 114, 182, 0.19)', 'rgba(244, 114, 182, 0.11)'],
-      [0.71, 0.25, 26, 'rgba(251, 191, 36, 0.18)', 'rgba(251, 191, 36, 0.12)'],
-      [0.63, 0.33, 18, 'rgba(129, 140, 248, 0.2)', 'rgba(129, 140, 248, 0.11)']
-    ];
-    for (const [bx, by, br, col, refCol] of bokehSpots) {
-      const pulse = 1 + Math.sin(this.timeSec * 1.45 + bx * 10) * 0.09;
-      const gx = w * bx;
-      const gy = h * by;
-      const g = ctx.createRadialGradient(gx, gy, 2, gx, gy, br * pulse);
-      g.addColorStop(0, col);
-      g.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(gx, gy, br * pulse, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Vệt phản chiếu dài mờ trên mặt đường ướt
-      const shimmer = Math.sin(this.timeSec * 3.1 + bx * 18) * 3;
-      ctx.fillStyle = refCol;
-      ctx.beginPath();
-      ctx.ellipse(gx + shimmer, roadY + h * 0.065, br * 0.45, h * 0.05, 0, 0, Math.PI * 2);
-      ctx.fill();
     }
 
     // 2 bóng khách bộ hành che ô đi ngang đầu hẻm xa
@@ -3470,10 +4055,12 @@ class DioramaStage {
     state) {
     const owned = this.getOwnedSet(state.ownedUpgrades);
 
-    ctx.fillStyle = '#2d1a10';
-    ctx.fillRect(0, 0, w * 0.07, h * 0.65);
-    ctx.fillRect(w * 0.93, 0, w * 0.07, h * 0.65);
-    ctx.fillRect(0, 0, w, h * 0.08);
+    if (!this.tryDrawCustomSprite(ctx, 'mid_wooden_stall', w * 0.5, h * 0.34, w, h * 0.68, false, false)) {
+      ctx.fillStyle = '#2d1a10';
+      ctx.fillRect(0, 0, w * 0.07, h * 0.65);
+      ctx.fillRect(w * 0.93, 0, w * 0.07, h * 0.65);
+      ctx.fillRect(0, 0, w, h * 0.08);
+    }
 
     const warmGlow = ctx.createRadialGradient(w * 0.5, h * 0.25, 20, w * 0.5, h * 0.45, w * 0.55);
     warmGlow.addColorStop(0, 'rgba(251, 191, 36, 0.24)');
@@ -3690,26 +4277,45 @@ class DioramaStage {
     const sway =
       Math.sin(this.timeSec * 1.4) * 3.2 + Math.sin(this.timeSec * 6.5) * 9 * this.curtainSwayBoost;
 
-    for (let i = 0; i < norenCount; i++) {
-      const flapW = (w * 0.82) / norenCount - 6;
-      const fx = w * 0.09 + i * (flapW + 6);
-      const phaseSway = sway + Math.sin(this.timeSec * 1.4 + i * 0.65) * 1.8;
-      ctx.fillStyle = owned.has('noren_curtain') ? '#1e3a8a' : '#3f2718';
-      ctx.beginPath();
-      ctx.moveTo(fx, norenTop);
-      ctx.lineTo(fx + flapW, norenTop);
-      ctx.lineTo(fx + flapW + phaseSway, norenTop + norenH);
-      ctx.lineTo(fx + phaseSway, norenTop + norenH);
-      ctx.closePath();
-      ctx.fill();
+    let drewCustomNoren = false;
+    if (owned.has('noren_curtain')) {
+      ctx.save();
+      ctx.translate(w * 0.5 + sway * 0.45, norenTop + norenH * 0.5);
+      drewCustomNoren = this.tryDrawCustomSprite(
+        ctx,
+        'decor_noren_curtain',
+        0,
+        0,
+        w * 0.84,
+        norenH * 1.15,
+        false,
+        false
+      );
+      ctx.restore();
+    }
 
-      ctx.strokeStyle = owned.has('noren_curtain')
-        ? 'rgba(254, 243, 199, 0.5)'
-        : 'rgba(254, 243, 199, 0.25)';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(fx + flapW * 0.5 + phaseSway * 0.6, norenTop + norenH * 0.65, 9, Math.PI, 0);
-      ctx.stroke();
+    if (!drewCustomNoren) {
+      for (let i = 0; i < norenCount; i++) {
+        const flapW = (w * 0.82) / norenCount - 6;
+        const fx = w * 0.09 + i * (flapW + 6);
+        const phaseSway = sway + Math.sin(this.timeSec * 1.4 + i * 0.65) * 1.8;
+        ctx.fillStyle = owned.has('noren_curtain') ? '#1e3a8a' : '#3f2718';
+        ctx.beginPath();
+        ctx.moveTo(fx, norenTop);
+        ctx.lineTo(fx + flapW, norenTop);
+        ctx.lineTo(fx + flapW + phaseSway, norenTop + norenH);
+        ctx.lineTo(fx + phaseSway, norenTop + norenH);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = owned.has('noren_curtain')
+          ? 'rgba(254, 243, 199, 0.5)'
+          : 'rgba(254, 243, 199, 0.25)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(fx + flapW * 0.5 + phaseSway * 0.6, norenTop + norenH * 0.65, 9, Math.PI, 0);
+        ctx.stroke();
+      }
     }
 
     const lanternPositions = owned.has('lantern_silk') ? [0.13, 0.87] : [0.13];
@@ -3756,7 +4362,8 @@ class DioramaStage {
     const profile =
       CUSTOMERS_STORY_CONFIG.find((c) => c.id === dep.customerId) ?? CUSTOMERS_STORY_CONFIG[0];
     const t = dep.progress01;
-    const scale = 1.0 - t * 0.18;
+    const heightFit = Math.min(1, Math.max(0.66, h / 275));
+    const scale = (1.0 - t * 0.18) * heightFit;
     const nodY = dep.wasPositive ? Math.sin(t * Math.PI * 3) * 4 : 0;
     const cx = w * (0.5 + t * 0.24);
     const cy = h * 0.44 - t * 14 + nodY;
@@ -3797,7 +4404,33 @@ class DioramaStage {
     isBlinking,
     holdingTakeoutBag) {
     const breathScaleX = 1 + Math.sin(this.timeSec * 2.15) * 0.015;
-    if (!this.tryDrawCustomSprite(ctx, profile.assetKey, 0, 16, 140, 165, false)) {
+    const drewCustomCustomer = this.tryDrawCustomSprite(ctx, profile.assetKey, 0, 16, 140, 165, false, true);
+    if (drewCustomCustomer) {
+      // Phủ các lớp biểu cảm sống động (ửng hồng / mồ hôi & đồng hồ sốt ruột) ngay cả khi dùng ảnh .webp
+      if (mood === 'happy' || mood === 'eager') {
+        ctx.fillStyle = 'rgba(244, 114, 182, 0.34)';
+        ctx.beginPath();
+        ctx.ellipse(-16, -2, 6.5, 3.6, 0, 0, Math.PI * 2);
+        ctx.ellipse(16, -2, 6.5, 3.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (mood === 'impatient') {
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(22, -20 + Math.sin(this.timeSec * 6) * 2, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#fde68a';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(-34, 18, 8, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(-34, 18);
+        ctx.lineTo(-34, 13);
+        ctx.moveTo(-34, 18);
+        ctx.lineTo(-30, 18);
+        ctx.stroke();
+      }
+    } else {
       ctx.save();
       ctx.scale(breathScaleX, 1);
       const coatGrad = ctx.createLinearGradient(0, -20, 0, 95);
@@ -3946,7 +4579,8 @@ class DioramaStage {
       CUSTOMERS_STORY_CONFIG.find((c) => c.id === order.customerId) ?? CUSTOMERS_STORY_CONFIG[0];
 
     const enterT = this.customerEntranceAnim;
-    const scale = 0.86 + enterT * 0.14;
+    const heightFit = Math.min(1, Math.max(0.66, h / 275));
+    const scale = (0.86 + enterT * 0.14) * heightFit;
     const breathY = Math.sin(this.timeSec * 2.15) * 2.2;
     const cx = w * 0.5;
     const cy = h * 0.44 + (1 - enterT) * 16 + breathY;
@@ -3976,6 +4610,18 @@ class DioramaStage {
     ctx.translate(cx, cy);
     ctx.scale(scale, scale);
 
+    // Hào quang vàng dịu sau lưng Khách VIP cuối ca đêm
+    if (order.isVip) {
+      const haloR = 76 + Math.sin(this.timeSec * 3.5) * 6;
+      const halo = ctx.createRadialGradient(0, 8, 12, 0, 8, haloR);
+      halo.addColorStop(0, 'rgba(253, 224, 71, 0.38)');
+      halo.addColorStop(1, 'rgba(245, 158, 11, 0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(0, 8, haloR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     this.drawCustomerPortrait(
       ctx,
       profile,
@@ -3984,6 +4630,13 @@ class DioramaStage {
       this.blinkCloseSec > 0,
       false
     );
+
+    if (order.isVip) {
+      ctx.font = 'bold 14px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#fde047';
+      ctx.fillText('👑', 0, -56);
+    }
 
     ctx.restore();
   }
@@ -4002,6 +4655,7 @@ class DioramaStage {
         (counterTop + h) * 0.5,
         w,
         h - counterTop,
+        false,
         false
       )
     ) {
@@ -4037,6 +4691,9 @@ class DioramaStage {
     warmPool.addColorStop(1, 'rgba(251, 146, 60, 0)');
     ctx.fillStyle = warmPool;
     ctx.fillRect(0, counterTop, w, h - counterTop);
+
+    // Khay gỗ phục vụ Combo đặt bên góc phải mặt quầy (sử dụng prop_combo_tray.webp khi bật)
+    this.tryDrawCustomSprite(ctx, 'prop_combo_tray', w * 0.85, h * 0.83, Math.min(116, w * 0.22), 52, false, false);
 
     const cx = w * 0.5;
     const cy = h * 0.79;
@@ -4304,7 +4961,10 @@ class DioramaStage {
           ? 'grill_beef_mushroom'
           : 'grill_garlic_bread';
 
-      if (!this.tryDrawCustomSprite(ctx, baseSpriteKey, 0, 0, 152, 82, true)) {
+      const itemW = Math.min(152, gw * 0.72);
+      const itemH = Math.min(82, gh * 0.78);
+      const drewCustomGrill = this.tryDrawCustomSprite(ctx, baseSpriteKey, 0, 0, itemW, itemH, true, true);
+      if (!drewCustomGrill) {
         if (gr.base !== 'garlic_bread') {
           ctx.strokeStyle = '#fde68a';
           ctx.lineWidth = 3.2;
@@ -4347,23 +5007,29 @@ class DioramaStage {
             ctx.fill();
           }
         }
+      }
 
-        // Vệt cháy cạnh cánh gián hấp dẫn khi đạt vùng Golden Zone
-        if (currentHeat >= gMin) {
-          ctx.strokeStyle = currentHeat > gMax ? 'rgba(12, 10, 9, 0.85)' : 'rgba(69, 26, 3, 0.55)';
-          ctx.lineWidth = 2.4;
-          for (let s = -36; s <= 36; s += 18) {
-            ctx.beginPath();
-            ctx.moveTo(s - 4, -12);
-            ctx.lineTo(s + 4, 12);
-            ctx.stroke();
-          }
+      // Vệt cháy cạnh cánh gián / sém khét hiển thị trực quan trên cả ảnh .webp lẫn Canvas
+      if (currentHeat >= gMin) {
+        if (currentHeat > gMax && drewCustomGrill) {
+          ctx.fillStyle = 'rgba(28, 25, 23, 0.56)';
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 56, 22, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.strokeStyle = currentHeat > gMax ? 'rgba(12, 10, 9, 0.85)' : 'rgba(69, 26, 3, 0.55)';
+        ctx.lineWidth = 2.4;
+        for (let s = -36; s <= 36; s += 18) {
+          ctx.beginPath();
+          ctx.moveTo(s - 4, -12);
+          ctx.lineTo(s + 4, 12);
+          ctx.stroke();
         }
       }
 
       // Lớp ánh bóng Specular Glaze khi quét sốt (kèm vệt quét bóng trượt mượt theo glazeAnim)
       if (gr.glaze) {
-        if (!this.tryDrawCustomSprite(ctx, `glaze_${gr.glaze}`, 0, 0, 146, 76, false)) {
+        if (!this.tryDrawCustomSprite(ctx, `glaze_${gr.glaze}`, 0, 0, itemW * 0.96, itemH * 0.92, false)) {
           const gl = GRILL_GLAZES.find((g) => g.id === gr.glaze);
           ctx.fillStyle = gl ? gl.color : '#f59e0b';
           ctx.globalAlpha = 0.52 + gr.glazeAnim * 0.2;
@@ -4381,7 +5047,7 @@ class DioramaStage {
       }
 
       if (gr.sesame) {
-        if (!this.tryDrawCustomSprite(ctx, 'top_toasted_sesame', 0, 0, 128, 66, false)) {
+        if (!this.tryDrawCustomSprite(ctx, 'top_toasted_sesame', 0, 0, itemW * 0.86, itemH * 0.82, false)) {
           ctx.fillStyle = '#fef9c3';
           for (let i = -5; i <= 5; i++) {
             ctx.beginPath();
@@ -4404,7 +5070,7 @@ class DioramaStage {
       this.drawHeatMeterBar(
         ctx,
         cx - gw * 0.5,
-        cy - gh * 0.66,
+        Math.max(this.viewH * 0.60, cy - gh * 0.66),
         gw,
         `Mặt A: ${Math.round(gr.sideAHeat)}%${gr.activeSide === 'A' ? ' 🔥' : ''}`,
         gr.sideAHeat,
@@ -4414,7 +5080,7 @@ class DioramaStage {
       this.drawHeatMeterBar(
         ctx,
         cx - gw * 0.5,
-        cy + gh * 0.56,
+        Math.min(this.viewH - 14, cy + gh * 0.54),
         gw,
         `Mặt B: ${Math.round(gr.sideBHeat)}%${gr.activeSide === 'B' ? ' 🔥' : ''}`,
         gr.sideBHeat,
@@ -4476,8 +5142,11 @@ class DioramaStage {
       ctx.lineWidth = 2.4;
       ctx.strokeRect(-56, -26, 112, 52);
 
+      const fryW = Math.min(116, vw * 0.62);
+      const fryH = Math.min(82, vh * 0.78);
       const frySpriteKey = `fry_${fr.base}`;
-      if (!this.tryDrawCustomSprite(ctx, frySpriteKey, 0, 0, 116, 86, false)) {
+      const drewCustomFry = this.tryDrawCustomSprite(ctx, frySpriteKey, 0, 0, fryW, fryH, false, true);
+      if (!drewCustomFry) {
         let pieceColor = '#fef3c7';
         if (fr.fryHeat >= fMin && fr.fryHeat <= fMax) pieceColor = '#d97706';
         else if (fr.fryHeat > fMax) pieceColor = '#451a03';
@@ -4510,10 +5179,15 @@ class DioramaStage {
             ctx.fillStyle = pieceColor;
           }
         }
+      } else if (fr.fryHeat > fMax) {
+        ctx.fillStyle = 'rgba(41, 20, 5, 0.52)';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 48, 20, 0, 0, Math.PI * 2);
+        ctx.fill();
       }
 
       if (fr.coat) {
-        if (!this.tryDrawCustomSprite(ctx, `coat_${fr.coat}`, 0, 0, 110, 74, false)) {
+        if (!this.tryDrawCustomSprite(ctx, `coat_${fr.coat}`, 0, 0, fryW * 0.94, fryH * 0.88, false)) {
           const ct = FRYER_COATS.find((c) => c.id === fr.coat);
           ctx.fillStyle = ct ? ct.color : '#fbbf24';
           ctx.globalAlpha = 0.68;
@@ -4551,8 +5225,8 @@ class DioramaStage {
     cy,
     ws) {
     const dr = ws.drink;
-    const cupW = 78;
-    const cupH = Math.min(110, this.viewH * 0.28);
+    const cupH = Math.min(110, this.viewH * 0.29);
+    const cupW = Math.round(cupH * 0.71);
     const topY = cy - cupH * 0.52;
 
     // Bóng đổ tiếp xúc mềm dưới đáy ly
@@ -4577,7 +5251,8 @@ class DioramaStage {
     if (dr.liquid) {
       const fillH = (cupH - 16) * Math.max(0.12, dr.liquidFill01);
       const liqTop = topY + cupH - fillH;
-      if (!this.tryDrawCustomSprite(ctx, `liquid_${dr.liquid}`, cx, topY + cupH * 0.56, cupW * 0.96, cupH * 0.9, false)) {
+      const liqCenterY = liqTop + fillH * 0.5;
+      if (!this.tryDrawCustomSprite(ctx, `liquid_${dr.liquid}`, cx, liqCenterY, cupW * 0.96, fillH * 1.06, false, false)) {
         const lq = DRINK_LIQUIDS.find((l) => l.id === dr.liquid);
         const grad = ctx.createLinearGradient(0, liqTop, 0, topY + cupH);
         grad.addColorStop(0, lq ? lq.topColor : '#fb923c');
@@ -4761,6 +5436,7 @@ class MidnightAlleyGameApp {
   activeStation = 'noodle';
   tray = [];
   currentOrder = null;
+  nightQuests = [];
   ordersCompletedInShift = 0;
   coinsEarnedInShift = 0;
   servedPassInShift = 0;
@@ -4769,6 +5445,7 @@ class MidnightAlleyGameApp {
   comboBonusInShift = 0;
   shiftModalOpen = false;
   shopModalOpen = false;
+  guideModalOpen = false;
   rewardClaimedThisShift = false;
   rewardRequestPending = false;
   resetConfirmArmed = false;
@@ -4792,31 +5469,40 @@ class MidnightAlleyGameApp {
       this.save.sandboxUnlockAll = false;
       this.save = this.saveManager.save(this.save);
     }
-    this.audio = new ProceduralAsmrAudio(this.save.audioEnabled, this.save.ambienceEnabled);
+    this.audio = new ProceduralAsmrAudio(
+      this.save.audioEnabled,
+      this.save.ambienceEnabled,
+      this.save.sfxVolume,
+      this.save.ambienceVolume
+    );
 
     const canvas = document.getElementById('diorama-canvas');
     if (!canvas) {
       throw new Error('Không tìm thấy phần tử #diorama-canvas');
     }
-    this.stage = new DioramaStage(canvas, (status) => {
-      const bar = document.getElementById('asset-loader-bar');
-      const fill = document.getElementById('asset-loader-fill');
-      if (fill) {
-        fill.style.width = `${Math.round(status.progress01 * 100)}%`;
-      }
-      if (bar && status.done) {
-        bar.classList.add('done');
-      }
-    });
+    this.stage = new DioramaStage(
+      canvas,
+      (status) => {
+        const bar = document.getElementById('asset-loader-bar');
+        const fill = document.getElementById('asset-loader-fill');
+        if (fill) {
+          fill.style.width = `${Math.round(status.progress01 * 100)}%`;
+        }
+        if (bar && status.done) {
+          bar.classList.add('done');
+        }
+      },
+      this.save.useWebpSprites
+    );
     this.cachedPatienceFillEl = document.getElementById('order-patience-fill');
     this.refreshCachedBonuses();
 
     this.bindGlobalEvents();
     void this.platform.init();
+    this.refreshNightQuests();
     this.spawnNextCustomer();
     this.renderStationTabs();
     this.renderActiveStationControls();
-    this.renderTrayUI();
     this.updateTopHud();
 
     this.platform.gameplayStart();
@@ -4838,6 +5524,7 @@ class MidnightAlleyGameApp {
   bindGlobalEvents() {
     const unlockGesture = (evt) => {
       this.audio.unlockOnUserGesture();
+      document.getElementById('welcome-sound-pill')?.classList.add('hidden');
       const target = (evt.target)?.closest?.('button');
       this.clearActivePointerPress();
       if (target) {
@@ -4859,12 +5546,22 @@ class MidnightAlleyGameApp {
         typeof document !== 'undefined' && document.activeElement
           ? document.activeElement.tagName
           : '';
-      const isControlFocused = activeTag === 'BUTTON' || activeTag === 'INPUT';
+      const isTextInputFocused = activeTag === 'INPUT' || activeTag === 'TEXTAREA';
+      const isControlFocused = activeTag === 'BUTTON' || isTextInputFocused;
 
-      if (evt.key === 'Escape' && this.shopModalOpen) {
-        this.closeShopModal();
-        return;
+      if (evt.key === 'Escape') {
+        if (this.guideModalOpen) {
+          this.closeGuideModal();
+          return;
+        }
+        if (this.shopModalOpen) {
+          this.closeShopModal();
+          return;
+        }
       }
+      // Không kích hoạt phím tắt khi người chơi đang gõ/dán mã lưu vào ô input
+      if (isTextInputFocused) return;
+      document.getElementById('welcome-sound-pill')?.classList.add('hidden');
       if (this.shiftModalOpen) {
         if (evt.key === 'Enter' && !isControlFocused) {
           this.startNextNightShift();
@@ -4872,6 +5569,11 @@ class MidnightAlleyGameApp {
         return;
       }
       const keyLower = evt.key.toLowerCase();
+      if (keyLower === 'h') {
+        if (this.guideModalOpen) this.closeGuideModal();
+        else this.openGuideModal();
+        return;
+      }
       if (keyLower === 's') {
         if (this.shopModalOpen) this.closeShopModal();
         else this.openShopModal();
@@ -4884,7 +5586,7 @@ class MidnightAlleyGameApp {
         this.updateTopHud();
         return;
       }
-      if (this.shopModalOpen) return;
+      if (this.shopModalOpen || this.guideModalOpen) return;
 
       const stationKeys = {
         '1': 'noodle',
@@ -4934,6 +5636,7 @@ class MidnightAlleyGameApp {
           this.activeStation = 'noodle';
         }
         this.tray = [];
+        this.refreshNightQuests();
         this.spawnNextCustomer();
         this.renderStationTabs();
         this.renderActiveStationControls();
@@ -4946,6 +5649,22 @@ class MidnightAlleyGameApp {
         );
       });
     }
+
+    const btnGuide = document.getElementById('btn-open-guide');
+    btnGuide?.addEventListener('click', () => this.openGuideModal());
+
+    const btnCloseGuide = document.getElementById('btn-close-guide');
+    btnCloseGuide?.addEventListener('click', () => this.closeGuideModal());
+
+    const btnGuideStart = document.getElementById('btn-guide-start');
+    btnGuideStart?.addEventListener('click', () => this.closeGuideModal());
+
+    const guideModalEl = document.getElementById('guide-modal');
+    guideModalEl?.addEventListener('click', (evt) => {
+      if (evt.target === guideModalEl && this.guideModalOpen) {
+        this.closeGuideModal();
+      }
+    });
 
     const btnShop = document.getElementById('btn-open-shop');
     btnShop?.addEventListener('click', () => this.openShopModal());
@@ -4962,6 +5681,43 @@ class MidnightAlleyGameApp {
 
     const btnResetSave = document.getElementById('btn-reset-save');
     btnResetSave?.addEventListener('click', () => this.handleSafeResetSave());
+
+    const btnGraphics = document.getElementById('btn-toggle-graphics');
+    btnGraphics?.addEventListener('click', () => {
+      this.save.useWebpSprites = !this.save.useWebpSprites;
+      this.stage.setUseWebpSprites(this.save.useWebpSprites);
+      this.save = this.saveManager.save(this.save);
+      this.syncSettingsControls();
+      this.showToast(
+        this.save.useWebpSprites
+          ? '🖼️ Đã bật đồ họa 55 ảnh .webp bán tả thực (tự fallback Canvas trên file://)'
+          : '🎨 Đã chuyển sang chế độ vẽ Canvas thủ tục siêu mượt!'
+      );
+    });
+
+    const sliderSfx = document.getElementById('slider-sfx-vol');
+    sliderSfx?.addEventListener('input', () => {
+      const val = Number(sliderSfx.value);
+      this.save.sfxVolume = Number.isFinite(val) ? Math.min(100, Math.max(0, Math.round(val))) : 100;
+      this.audio.setSfxVolume(this.save.sfxVolume);
+      this.save = this.saveManager.save(this.save);
+      this.syncSettingsControls();
+    });
+
+    const sliderAmb = document.getElementById('slider-amb-vol');
+    sliderAmb?.addEventListener('input', () => {
+      const val = Number(sliderAmb.value);
+      this.save.ambienceVolume = Number.isFinite(val) ? Math.min(100, Math.max(0, Math.round(val))) : 100;
+      this.audio.setAmbienceVolume(this.save.ambienceVolume);
+      this.save = this.saveManager.save(this.save);
+      this.syncSettingsControls();
+    });
+
+    const btnExportSave = document.getElementById('btn-export-save');
+    btnExportSave?.addEventListener('click', () => this.handleExportSaveCode());
+
+    const btnImportSave = document.getElementById('btn-import-save');
+    btnImportSave?.addEventListener('click', () => this.handleImportSaveCode());
 
     const btnServe = document.getElementById('btn-serve-order');
     btnServe?.addEventListener('click', () => this.handleServeTray());
@@ -4986,6 +5742,9 @@ class MidnightAlleyGameApp {
     this.refreshCachedBonuses();
     this.audio.setEnabled(this.save.audioEnabled);
     this.audio.setAmbienceEnabled(this.save.ambienceEnabled);
+    this.audio.setSfxVolume(this.save.sfxVolume);
+    this.audio.setAmbienceVolume(this.save.ambienceVolume);
+    this.stage.setUseWebpSprites(this.save.useWebpSprites);
     this.activeStation = 'noodle';
     this.tray = [];
     this.ordersCompletedInShift = 0;
@@ -5003,6 +5762,7 @@ class MidnightAlleyGameApp {
     this.workspace.resetFryer();
     this.workspace.resetDrink();
     this.closeShopModal();
+    this.refreshNightQuests();
     this.spawnNextCustomer();
     this.renderStationTabs();
     this.renderActiveStationControls();
@@ -5011,19 +5771,67 @@ class MidnightAlleyGameApp {
     this.showToast('Đã đặt lại tiến trình quán về Đêm 1 • Cấp 1!');
   }
 
+  refreshNightQuests() {
+    this.nightQuests = generateNightQuests(
+      this.save.level,
+      this.save.sandboxUnlockAll,
+      this.save.nightNumber
+    );
+    this.renderNightQuestsBar();
+  }
+
+  renderNightQuestsBar() {
+    const bar = document.getElementById('night-quests-bar');
+    if (!bar) return;
+    bar.innerHTML = '';
+    for (const q of this.nightQuests) {
+      const chip = document.createElement('span');
+      chip.className = `quest-chip${q.claimed ? ' done' : ''}`;
+      chip.textContent = q.claimed
+        ? `✅ ${q.title} (+${q.rewardCoins} Xu)`
+        : `🎯 ${q.title}: ${q.progress}/${q.target} (+${q.rewardCoins} Xu)`;
+      bar.appendChild(chip);
+    }
+  }
+
+  checkAndClaimAchievements(announceToast = false) {
+    const newlyUnlocked = evaluateNewAchievements(this.save);
+    if (newlyUnlocked.length === 0) return 0;
+    let totalAchCoins = 0;
+    for (const ach of newlyUnlocked) {
+      this.save.unlockedAchievements.push(ach.id);
+      this.save.coins += ach.rewardCoins;
+      totalAchCoins += ach.rewardCoins;
+      this.stage.spawnFloatingText(`${ach.icon} ${ach.title} +${ach.rewardCoins}`, 0.5, 0.26, '#fde047');
+    }
+    this.save = this.saveManager.save(this.save);
+    this.audio.playCoinChime(true);
+    this.platform.happyTime(0.85);
+    if (announceToast) {
+      const names = newlyUnlocked.map((a) => `${a.icon} ${a.title}`).join(', ');
+      this.showToast(`🏆 Mở khóa Thành Tựu: ${names} (+${totalAchCoins} Xu)!`);
+    }
+    return totalAchCoins;
+  }
+
   isRainstormRush() {
     return this.ordersCompletedInShift === 2 || this.ordersCompletedInShift === 3;
   }
 
   spawnNextCustomer() {
     const prevCustomerId = this.currentOrder?.customerId;
+    const isVipNightFinale = this.ordersCompletedInShift === ORDERS_PER_NIGHT_SHIFT - 1;
     this.currentOrder = generateCustomerOrder(
       this.save.level,
       this.save.sandboxUnlockAll,
       this.save.ownedUpgrades,
       Math.random,
-      prevCustomerId
+      prevCustomerId,
+      isVipNightFinale
     );
+    if (isVipNightFinale) {
+      this.stage.emitBurstParticles('sparkle', 8, 0.5, 0.36, '#fde047');
+    }
     this.lastPatiencePct = -1;
     if (this.cachedPatienceFillEl) {
       this.cachedPatienceFillEl.style.width = '100%';
@@ -5046,7 +5854,8 @@ class MidnightAlleyGameApp {
 
     const visitsSoFar = this.save.customerVisits[cust.id] ?? 0;
     const regularBadge = visitsSoFar >= 3 ? ' • ⭐ Khách Quen (+15% Tip)' : '';
-    custNameEl.textContent = `${cust.name} • ${cust.roleTitle}${regularBadge}${
+    const vipBadge = this.currentOrder.isVip ? ' • 👑 KHÁCH VIP (x1.5 khi ≥90%)' : '';
+    custNameEl.textContent = `${cust.name} • ${cust.roleTitle}${vipBadge}${regularBadge}${
       this.currentOrder.isCombo ? ' [KHAY COMBO +25%]' : ''
     }`;
     quoteEl.textContent = `"${this.currentOrder.greetingLine}"`;
@@ -5770,6 +6579,16 @@ class MidnightAlleyGameApp {
     }
 
     const result = evaluateTrayAgainstOrder(this.tray, this.currentOrder, this.save.ownedUpgrades);
+    const custProfile =
+      CUSTOMERS_STORY_CONFIG.find((c) => c.id === this.currentOrder?.customerId) ??
+      CUSTOMERS_STORY_CONFIG[0];
+    const hasFavoriteStationItem = this.currentOrder.items.some(
+      (it) => it.station === custProfile.favoriteStation
+    );
+    const favoriteBonus =
+      result.isPass && hasFavoriteStationItem
+        ? Math.max(2, Math.round(result.earnedCoins * 0.1))
+        : 0;
     const prevVisitsForCust = this.save.customerVisits[this.currentOrder.customerId] ?? 0;
     const regularBonus =
       result.isPass && prevVisitsForCust >= 3
@@ -5783,20 +6602,22 @@ class MidnightAlleyGameApp {
       result.isPass && this.save.currentStreak >= 2
         ? Math.max(2, Math.round(result.earnedCoins * Math.min(0.15, this.save.currentStreak * 0.03)))
         : 0;
-    const totalPay =
+    let totalPay =
       result.earnedCoins +
       result.tipCoins +
       result.comboBonusCoins +
+      result.vipBonusCoins +
       rainstormBonus +
       regularBonus +
-      streakBonus;
+      streakBonus +
+      favoriteBonus;
 
     const prevLevel = this.save.level;
     this.save.coins += totalPay;
     this.save.xp += result.earnedXp;
-    this.save.level = computeLevelFromXp(this.save.xp);
 
     let unlockedNewMemory = false;
+    let questBonusCoins = 0;
     if (result.isPass) {
       this.save.totalServed += 1;
       this.servedPassInShift += 1;
@@ -5807,8 +6628,7 @@ class MidnightAlleyGameApp {
       const cid = this.currentOrder.customerId;
       const newVisitCount = (this.save.customerVisits[cid] ?? 0) + 1;
       this.save.customerVisits[cid] = newVisitCount;
-      const custDef = CUSTOMERS_STORY_CONFIG.find((c) => c.id === cid);
-      if (custDef && custDef.storyMilestones.some((m) => m.visitsRequired === newVisitCount)) {
+      if (custProfile.storyMilestones.some((m) => m.visitsRequired === newVisitCount)) {
         unlockedNewMemory = true;
       }
       if (result.accuracyScore >= 90) {
@@ -5816,17 +6636,45 @@ class MidnightAlleyGameApp {
         this.perfectInShift += 1;
         this.save.customerPerfects[cid] = (this.save.customerPerfects[cid] ?? 0) + 1;
       }
-      this.tipsInShift += result.tipCoins + regularBonus + streakBonus;
-      this.comboBonusInShift += result.comboBonusCoins + rainstormBonus;
-      this.audio.playCoinChime(this.currentOrder.isCombo);
+
+      const patienceRatio01 =
+        this.currentOrder.maxPatienceSec > 0
+          ? this.currentOrder.remainingPatienceSec / this.currentOrder.maxPatienceSec
+          : 0.5;
+      const completedQuests = advanceNightQuests(this.nightQuests, {
+        isPass: true,
+        accuracyScore: result.accuracyScore,
+        isCombo: this.currentOrder.isCombo,
+        goldenZoneHits: result.goldenZoneHits,
+        patienceRatio01,
+        currentStreak: this.save.currentStreak
+      });
+      for (const cq of completedQuests) {
+        questBonusCoins += cq.rewardCoins;
+        this.save.coins += cq.rewardCoins;
+        this.save.xp += cq.rewardXp;
+        this.stage.spawnFloatingText(`🎯 XONG NV +${cq.rewardCoins} Xu!`, 0.5, 0.34, '#86efac');
+      }
+      totalPay += questBonusCoins;
+      this.renderNightQuestsBar();
+
+      this.tipsInShift += result.tipCoins + regularBonus + streakBonus + favoriteBonus;
+      this.comboBonusInShift += result.comboBonusCoins + result.vipBonusCoins + rainstormBonus + questBonusCoins;
+      this.audio.playCoinChime(this.currentOrder.isCombo || completedQuests.length > 0 || result.vipBonusCoins > 0);
       this.platform.triggerHaptic('success');
-      if (result.accuracyScore >= 92) {
-        this.platform.happyTime(0.7);
+      if (result.vipBonusCoins > 0) {
+        this.platform.happyTime(1.0);
+      } else if (result.accuracyScore >= 92 || completedQuests.length > 0) {
+        this.platform.happyTime(0.75);
       }
     } else {
       this.save.currentStreak = 0;
       this.audio.playTapPlop(190);
     }
+
+    // Thưởng thành tựu một lần không cộng dồn vào doanh thu ca đêm (tránh bị nhân đôi bởi quảng cáo x2 cuối ca)
+    this.save.level = computeLevelFromXp(this.save.xp);
+    const achCoins = this.checkAndClaimAchievements(false);
 
     const leavingOrder = this.currentOrder;
     const leavingProfile =
@@ -5853,6 +6701,9 @@ class MidnightAlleyGameApp {
     if (result.comboBonusCoins > 0) {
       this.stage.spawnFloatingText(`COMBO +${result.comboBonusCoins}!`, 0.64, 0.48, '#fb923c');
     }
+    if (result.vipBonusCoins > 0) {
+      this.stage.spawnFloatingText(`👑 VIP +${result.vipBonusCoins}!`, 0.5, 0.30, '#fde047');
+    }
     if (rainstormBonus > 0) {
       this.stage.spawnFloatingText(`⛈️ Mưa Rào +${rainstormBonus}`, 0.5, 0.44, '#7dd3fc');
     }
@@ -5861,6 +6712,9 @@ class MidnightAlleyGameApp {
     }
     if (streakBonus > 0) {
       this.stage.spawnFloatingText(`🔥 Chuỗi x${this.save.currentStreak} +${streakBonus}`, 0.72, 0.42, '#fdba74');
+    }
+    if (favoriteBonus > 0) {
+      this.stage.spawnFloatingText(`🍽️ Món Tủ +${favoriteBonus}`, 0.65, 0.36, '#fde68a');
     }
     if (unlockedNewMemory) {
       this.stage.spawnFloatingText('📖 MỞ KÝ ỨC MỚI!', 0.5, 0.32, '#fef08a');
@@ -5877,10 +6731,10 @@ class MidnightAlleyGameApp {
     this.save = this.saveManager.save(this.save);
 
     const bonusDetail =
-      totalPay > 0
+      totalPay > 0 || achCoins > 0
         ? ` (+${totalPay} Xu${result.tipCoins > 0 ? `, Tip ${result.tipCoins}` : ''}${
             result.comboBonusCoins > 0 ? `, Combo +${result.comboBonusCoins}` : ''
-          })`
+          }${achCoins > 0 ? `, 🏆 Thành tựu +${achCoins}` : ''})`
         : '';
     if (this.save.level > prevLevel) {
       const prevUnlockedCount = getUnlockedStations(prevLevel, false).length;
@@ -5904,11 +6758,111 @@ class MidnightAlleyGameApp {
     }
   }
 
+  syncSettingsControls() {
+    const btnGraphics = document.getElementById('btn-toggle-graphics');
+    const sliderSfx = document.getElementById('slider-sfx-vol');
+    const valSfx = document.getElementById('val-sfx-vol');
+    const sliderAmb = document.getElementById('slider-amb-vol');
+    const valAmb = document.getElementById('val-amb-vol');
+
+    if (btnGraphics) {
+      btnGraphics.textContent = this.save.useWebpSprites
+        ? '🖼️ Đồ Họa: 55 Ảnh WebP'
+        : '🎨 Đồ Họa: Canvas Thủ Tục';
+    }
+    if (sliderSfx) sliderSfx.value = String(this.save.sfxVolume);
+    if (valSfx) valSfx.textContent = `${this.save.sfxVolume}%`;
+    if (sliderAmb) sliderAmb.value = String(this.save.ambienceVolume);
+    if (valAmb) valAmb.textContent = `${this.save.ambienceVolume}%`;
+  }
+
+  handleExportSaveCode() {
+    const code = exportSaveCode(this.save);
+    const inputEl = document.getElementById('input-save-code');
+    if (inputEl) {
+      inputEl.value = code;
+      inputEl.select?.();
+    }
+    if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      void navigator.clipboard.writeText(code).then(
+        () => this.showToast('📤 Đã sao chép mã lưu MAB1 vào bộ nhớ tạm!'),
+        () => this.showToast('📤 Đã tạo mã lưu MAB1 trong ô bên dưới — hãy sao chép thủ công!')
+      );
+    } else {
+      this.showToast('📤 Đã tạo mã lưu MAB1 trong ô bên dưới!');
+    }
+  }
+
+  handleImportSaveCode() {
+    const inputEl = document.getElementById('input-save-code');
+    const rawCode = inputEl ? inputEl.value : '';
+    const imported = importSaveCode(rawCode);
+    if (!imported) {
+      this.showToast('⚠️ Mã lưu không hợp lệ hoặc bị hỏng chữ ký checksum!');
+      return;
+    }
+    if (!DEV_SANDBOX_ENABLED) {
+      imported.sandboxUnlockAll = false;
+    }
+    this.save = this.saveManager.save(imported);
+    this.refreshCachedBonuses();
+    this.audio.setEnabled(this.save.audioEnabled);
+    this.audio.setAmbienceEnabled(this.save.ambienceEnabled);
+    this.audio.setSfxVolume(this.save.sfxVolume);
+    this.audio.setAmbienceVolume(this.save.ambienceVolume);
+    this.stage.setUseWebpSprites(this.save.useWebpSprites);
+
+    const unlocked = getUnlockedStations(this.save.level, this.save.sandboxUnlockAll);
+    if (!unlocked.includes(this.activeStation)) {
+      this.activeStation = 'noodle';
+    }
+    this.tray = [];
+    this.workspace.resetNoodle();
+    this.workspace.resetGrill();
+    this.workspace.resetFryer();
+    this.workspace.resetDrink();
+    this.wasGrillHeatedEnough = false;
+    this.wasFryerHeatedEnough = false;
+    this.lastBgHeatSignature = '';
+
+    if (inputEl) inputEl.value = '';
+    this.refreshNightQuests();
+    this.spawnNextCustomer();
+    this.renderStationTabs();
+    this.renderActiveStationControls();
+    this.updateTopHud();
+    this.openShopModal();
+    this.showToast(`📥 Khôi phục thành công: Đêm ${this.save.nightNumber} • Cấp ${this.save.level} • ${this.save.coins} Xu!`);
+  }
+
+  openGuideModal() {
+    if (this.shopModalOpen) {
+      this.shopModalOpen = false;
+      document.getElementById('shop-modal')?.classList.add('hidden');
+    }
+    this.guideModalOpen = true;
+    this.platform.gameplayStop();
+    document.getElementById('guide-modal')?.classList.remove('hidden');
+  }
+
+  closeGuideModal() {
+    this.guideModalOpen = false;
+    document.getElementById('guide-modal')?.classList.add('hidden');
+    if (!this.shopModalOpen && !this.shiftModalOpen) {
+      this.platform.gameplayStart();
+    }
+  }
+
   openShopModal() {
+    if (this.guideModalOpen) {
+      this.guideModalOpen = false;
+      document.getElementById('guide-modal')?.classList.add('hidden');
+    }
     this.shopModalOpen = true;
     this.resetConfirmArmed = false;
     const btnReset = document.getElementById('btn-reset-save');
     if (btnReset) btnReset.textContent = '🔄 Đặt Lại Tiến Trình Quán';
+    this.syncSettingsControls();
     this.platform.gameplayStop();
 
     const modal = document.getElementById('shop-modal');
@@ -5964,12 +6918,15 @@ class MidnightAlleyGameApp {
           this.save.ownedUpgrades.push(upg.id);
           this.save = this.saveManager.save(this.save);
           this.refreshCachedBonuses();
+          const unlockedAchCoins = this.checkAndClaimAchievements(true);
           this.audio.playCoinChime(true);
           this.stage.emitBurstParticles('sparkle', 8, 0.5, 0.35, '#fde047');
           this.updateTopHud();
           this.renderStationTabs();
           this.renderTrayUI();
-          this.showToast(`🏮 Đã trang bị ${upg.name}!`);
+          if (unlockedAchCoins === 0) {
+            this.showToast(`🏮 Đã trang bị ${upg.name}!`);
+          }
           this.openShopModal();
         });
       }
@@ -5977,6 +6934,28 @@ class MidnightAlleyGameApp {
       card.appendChild(info);
       card.appendChild(btn);
       list.appendChild(card);
+    }
+
+    const achHeading = document.getElementById('achievements-heading');
+    const achList = document.getElementById('achievements-list');
+    if (achHeading) {
+      achHeading.textContent = `🏆 Thành Tựu Hẻm Nhỏ (${this.save.unlockedAchievements.length}/${ACHIEVEMENTS_CONFIG.length})`;
+    }
+    if (achList) {
+      achList.innerHTML = '';
+      const unlockedAchSet = new Set(this.save.unlockedAchievements);
+      for (const ach of ACHIEVEMENTS_CONFIG) {
+        const isUnlocked = unlockedAchSet.has(ach.id);
+        const card = document.createElement('div');
+        card.className = `achievement-card${isUnlocked ? ' unlocked' : ''}`;
+        const title = document.createElement('strong');
+        title.textContent = `${ach.icon} ${ach.title} ${isUnlocked ? '✅' : `(+${ach.rewardCoins} Xu)`}`;
+        const desc = document.createElement('div');
+        desc.textContent = ach.description;
+        card.appendChild(title);
+        card.appendChild(desc);
+        achList.appendChild(card);
+      }
     }
 
     memList.innerHTML = '';
@@ -6053,7 +7032,7 @@ class MidnightAlleyGameApp {
     this.shopModalOpen = false;
     this.resetConfirmArmed = false;
     document.getElementById('shop-modal')?.classList.add('hidden');
-    if (!this.shiftModalOpen) {
+    if (!this.shiftModalOpen && !this.guideModalOpen) {
       this.platform.gameplayStart();
     }
   }
@@ -6164,6 +7143,8 @@ class MidnightAlleyGameApp {
     this.wasFryerHeatedEnough = false;
     this.lastBgHeatSignature = '';
     this.save = this.saveManager.save(this.save);
+    this.checkAndClaimAchievements(true);
+    this.refreshNightQuests();
     this.spawnNextCustomer();
     this.renderStationTabs();
     this.renderActiveStationControls();
@@ -6243,7 +7224,7 @@ class MidnightAlleyGameApp {
     const dt = clampDeltaTime(rawDt);
 
     const bonuses = this.cachedBonuses;
-    if (!this.shopModalOpen && !this.shiftModalOpen) {
+    if (!this.shopModalOpen && !this.shiftModalOpen && !this.guideModalOpen) {
       const stepEvt = this.workspace.stepAnimationsAndHeatWithEvents(
         dt,
         bonuses.autoLiftFryer,

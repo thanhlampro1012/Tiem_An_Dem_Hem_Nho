@@ -1,29 +1,34 @@
-# TIỆM ĂN ĐÊM HẺM NHỎ (`Midnight Alley Bistro`) — GÓI DỰ ÁN 2.5D WEB-FIRST CHUẨN ANTI IDE (v1.3 Verified)
+# TIỆM ĂN ĐÊM HẺM NHỎ (`Midnight Alley Bistro`) — 2.5D Web-First Cozy Restaurant Game (`v2.0 Verified`)
 
-Dự án game bán quán ăn đêm 2.5D không khí ấm cúng, thiết kế theo kiến trúc **Web-First -> Đóng gói App sau** chuyên biệt cho **Antigravity IDE (Anti IDE)**. Hỗ trợ đầy đủ **4 Trạm chế biến (Mì/Phở nóng, Xiên nướng than hồng, Chảo chiên giòn, Pha nước 2 tầng dập nắp)**, **Khay phục vụ Combo**, **Sân khấu 3 lớp chiều sâu mưa đêm**, **Âm thanh ASMR Web Audio**, **55 tệp `.webp` mẫu** và **Trình kiểm định tự động**.
+Game bán quán ăn đêm 2.5D không khí ấm cúng giữa hẻm mưa, thiết kế theo kiến trúc **Web-First → App-Ready (1 bộ mã nguồn chạy Web, GitHub Pages, Poki/CrazyGames, PWA Offline và bọc App iOS/Android qua Capacitor)**.
 
-## 1. Chơi Thử Ngay 1 Chạm (Không Cần Cài Đặt Gì Cả)
+## Tính Năng Nổi Bật (Bản Thương Mại v2.0)
 
-- Mở trực tiếp tệp **`PLAY_NOW_MVP.html`** bằng bất kỳ trình duyệt nào (Chrome, Edge, Safari trên máy tính hoặc điện thoại).
-- Muốn trải nghiệm ngay toàn bộ 4 Trạm và đơn hàng Khay Combo mà không cần cày từ Cấp 1: bấm nút **`Thử Đủ 4 Trạm (Lv.12)`** ở góc phải thanh công cụ trên cùng.
+- **4 Trạm Chế Biến Phân Lớp (194 biến thể món đơn + Khay Gỗ Combo đa món)**:
+  1. **Trạm 1 — Mì / Phở / Ramen Nóng Hổi (Lv.1)**: 3 cốt sợi × 3 nước hầm × 1–4 topping, hiệu ứng nảy lò xo 180ms, dòng nước chan từ muôi & khói nghi ngút.
+  2. **Trạm 2 — Vỉ Nướng Than Hồng & Bánh Mì (Lv.4)**: nhiệt học 2 mặt thực tế (`Golden Zone 68%–88%`), lật mặt 3D, quét sốt bóng & rắc mè rang.
+  3. **Trạm 3 — Chảo Chiên Giòn Ăn Kèm (Lv.8)**: nhúng giỏ dầu sôi 180°C (`Golden Zone 70%–90%`), giỏ chiên tự nảy 82%, áo sốt/lắc bột phô mai.
+  4. **Trạm 4 — Quầy Pha Nước Giải Khát (Lv.12)**: đá viên lấp lánh, đồ uống chuyển màu 2 tầng Ombre có giọt sương lạnh, topping đúng tỷ trọng & cần dập nắp cơ học.
+- **Sân Khấu 2.5D Diorama 3 Lớp & Bộ 55 Ảnh `.webp` Bán Tả Thực (0.36 MB)**:
+  - Chuyển màu bầu trời mượt từ Hoàng hôn `17:30` → Đêm sâu `22:00` → Sương sớm `02:00`, cơn mưa rào cao điểm (`+15%`), 8 vật phẩm Decor hiển thị trực quan, khách hàng đa biểu cảm & **Khách VIP Cuối Ca Đêm (`x1.5` thưởng khi `>= 90%`)**.
+  - Hỗ trợ chuyển nóng giữa **55 Ảnh `.webp`** và **Vẽ Thủ Tục Canvas** ngay trong Cài Đặt Nhanh.
+- **Giữ Chân Dài Ngày & Tiện Ích**:
+  - **Nhiệm Vụ Ca Đêm** (2 nhiệm vụ/đêm tự lọc theo Trạm đã mở), **6 Thành Tựu Hẻm Nhỏ**, **Sổ Ký Ức 8 Khách Quen** (món tủ + mốc 3 & 8 lần), **Chuỗi Nóng (`Hot Streak`)** và **Bảng Thống Kê Cuối Ca**.
+  - **Âm thanh ASMR + Mưa Đêm & Lo-Fi Electric Piano** tổng hợp 100% bằng Web Audio API (0 KB tệp ngoài) kèm thanh trượt âm lượng độc lập.
+  - **Xuất / Nhập Mã Lưu `MAB1:`** có chữ ký `checksum` chống hỏng/giả mạo, **Hướng Dẫn Nhanh 4 Trạm (`📖` / phím `H`)** và **Phím Tắt Bàn Phím** (`1–4`, `Enter`, `R`, `S`, `H`, `M`, `Esc`).
 
-## 2. Phát Triển & Mở Rộng Trong Antigravity IDE (Anti IDE)
+## Chơi Ngay & Triển Khai
 
-1. Giải nén thư mục dự án và mở trực tiếp bằng **Anti IDE**.
-2. Cài đặt gói phát triển Web-First (khi máy có kết nối mạng):
-   ```bash
-   npm install
-   npm run dev
-   ```
-3. Mở tệp **`MASTER_PROMPTS_5_PHA_ANTI_IDE.md`**, copy từng Prompt từ `Prompt 0.1` đến `Prompt 5.2` gửi cho AI trong Anti IDE để nâng cấp dần từng hạng mục theo đúng quy chuẩn trong **`AGENTS.md`**.
-4. Sau mỗi thay đổi, chạy bộ kiểm định tự động (không cần mạng):
-   ```bash
-   python3 tools/build_standalone_mvp.py
-   python3 tools/verify_project.py
-   ```
-
-## 3. Lộ Trình Đưa Lên Web & Bọc Thành App Di Động (iOS / Android)
-
-- **Phát hành Web / Cổng Poki / CrazyGames / PWA**: Chạy `npm run build` để xuất thư mục `dist/` đường dẫn tương đối `./`, tải thẳng lên Vercel, Cloudflare Pages, Itch.io, Poki hoặc CrazyGames.
-- **Đóng gói Native App iOS & Android**: Cấu hình `capacitor.config.ts` đã dựng sẵn; chỉ cần chạy `npm run build && npx cap add android && npx cap add ios && npx cap sync` để xuất thẳng dự án đưa lên Google Play và App Store.
-- **Thay bộ đồ họa Bán tả thực cao cấp**: Làm theo đúng bảng 55 tệp trong **`ASSET_PIPELINE_55_WEBP_PROMPTS.md`** và chép đè vào `public/assets/`.
+- **Chơi 1 chạm không cần server**: Mở trực tiếp [PLAY_NOW_MVP.html](./PLAY_NOW_MVP.html) bằng Chrome, Edge hoặc Safari.
+- **Phiên bản Web trực tuyến (GitHub Pages)**: Tự động kiểm định & phát hành qua `.github/workflows/deploy-pages.yml` tại `https://thanhlampro1012.github.io/Tiem_An_Dem_Hem_Nho/`.
+- **Phát triển & kiểm định cục bộ**:
+  ```bash
+  npm install
+  npm run dev
+  npx tsc --noEmit && npx vite build
+  python3 tools/build_standalone_mvp.py && python3 tools/verify_project.py
+  ```
+- **Đóng gói App iOS / Android (Capacitor)**:
+  ```bash
+  npm run build && npx cap add android && npx cap add ios && npx cap sync
+  ```

@@ -6,14 +6,23 @@ export class ProceduralAsmrAudio {
   private ctx: AudioContext | null = null;
   private enabled = true;
   private ambienceEnabled = true;
+  private sfxVolume01 = 1.0;
+  private ambienceVolume01 = 1.0;
   private rainGain: GainNode | null = null;
   private isPausedByVisibility = false;
   private lofiTimer: number | null = null;
   private chordStep = 0;
 
-  constructor(initialEnabled = true, initialAmbience = true) {
+  constructor(
+    initialEnabled = true,
+    initialAmbience = true,
+    initialSfxPct = 100,
+    initialAmbPct = 100
+  ) {
     this.enabled = initialEnabled;
     this.ambienceEnabled = initialAmbience;
+    this.sfxVolume01 = Math.min(1, Math.max(0, initialSfxPct / 100));
+    this.ambienceVolume01 = Math.min(1, Math.max(0, initialAmbPct / 100));
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', () => {
         if (document.hidden) {
@@ -38,6 +47,17 @@ export class ProceduralAsmrAudio {
     this.syncAmbienceGain();
   }
 
+  public setSfxVolume(pct: number): void {
+    const safe = Number.isFinite(pct) ? pct : 100;
+    this.sfxVolume01 = Math.min(1, Math.max(0, safe / 100));
+  }
+
+  public setAmbienceVolume(pct: number): void {
+    const safe = Number.isFinite(pct) ? pct : 100;
+    this.ambienceVolume01 = Math.min(1, Math.max(0, safe / 100));
+    this.syncAmbienceGain();
+  }
+
   public isEnabled(): boolean {
     return this.enabled;
   }
@@ -49,11 +69,18 @@ export class ProceduralAsmrAudio {
   private syncAmbienceGain(): void {
     if (!this.ctx || !this.rainGain) return;
     const active = this.enabled && this.ambienceEnabled && !this.isPausedByVisibility;
-    this.rainGain.gain.setTargetAtTime(active ? 0.032 : 0, this.ctx.currentTime, 0.12);
+    const targetGain = active ? 0.032 * this.ambienceVolume01 : 0;
+    this.rainGain.gain.setTargetAtTime(targetGain, this.ctx.currentTime, 0.12);
   }
 
   private canPlaySfx(): boolean {
-    return Boolean(this.enabled && !this.isPausedByVisibility && this.ctx && this.ctx.state === 'running');
+    return Boolean(
+      this.enabled &&
+        this.sfxVolume01 > 0.005 &&
+        !this.isPausedByVisibility &&
+        this.ctx &&
+        this.ctx.state === 'running'
+    );
   }
 
   public unlockOnUserGesture(): void {
@@ -112,7 +139,7 @@ export class ProceduralAsmrAudio {
     filter.frequency.value = 640;
 
     const gain = this.ctx.createGain();
-    gain.gain.value = this.enabled && this.ambienceEnabled ? 0.032 : 0;
+    gain.gain.value = this.enabled && this.ambienceEnabled ? 0.032 * this.ambienceVolume01 : 0;
 
     noise.connect(filter);
     filter.connect(gain);
@@ -131,7 +158,14 @@ export class ProceduralAsmrAudio {
       [130.81, 164.81, 196.0, 246.94]
     ];
     this.lofiTimer = window.setInterval(() => {
-      if (!this.ambienceEnabled || !this.canPlaySfx() || !this.ctx) {
+      if (
+        !this.enabled ||
+        !this.ambienceEnabled ||
+        this.ambienceVolume01 <= 0.005 ||
+        this.isPausedByVisibility ||
+        !this.ctx ||
+        this.ctx.state !== 'running'
+      ) {
         return;
       }
       const notes = chords[this.chordStep % chords.length]!;
@@ -142,6 +176,7 @@ export class ProceduralAsmrAudio {
       lp.frequency.value = 920;
       lp.connect(this.ctx.destination);
 
+      const peakChordGain = Math.max(0.0002, 0.011 * this.ambienceVolume01);
       for (let idx = 0; idx < notes.length; idx++) {
         const freq = notes[idx]!;
         const startAt = now + idx * 0.045; // Rải phím nhẹ như Electric Piano
@@ -157,7 +192,7 @@ export class ProceduralAsmrAudio {
         overGain.gain.setValueAtTime(0.14, startAt);
 
         gain.gain.setValueAtTime(0.0001, startAt);
-        gain.gain.exponentialRampToValueAtTime(0.011, startAt + 0.14);
+        gain.gain.exponentialRampToValueAtTime(peakChordGain, startAt + 0.14);
         gain.gain.exponentialRampToValueAtTime(0.0001, startAt + 2.55);
 
         osc.connect(gain);
@@ -180,8 +215,8 @@ export class ProceduralAsmrAudio {
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(pitch, now);
     osc.frequency.exponentialRampToValueAtTime(pitch * 1.45, now + 0.08);
-    gain.gain.setValueAtTime(0.055, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    gain.gain.setValueAtTime(Math.max(0.001, 0.055 * this.sfxVolume01), now);
+    gain.gain.exponentialRampToValueAtTime(0.0005, now + 0.1);
     osc.connect(gain);
     gain.connect(this.ctx.destination);
     osc.start(now);
@@ -241,9 +276,9 @@ export class ProceduralAsmrAudio {
         const gain = this.ctx.createGain();
         osc.type = 'sine';
         osc.frequency.setValueAtTime(f, now);
-        gain.gain.setValueAtTime(0.001, now);
-        gain.gain.exponentialRampToValueAtTime(0.055, now + 0.015);
-        gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.32);
+        gain.gain.setValueAtTime(0.0005, now);
+        gain.gain.exponentialRampToValueAtTime(Math.max(0.001, 0.055 * this.sfxVolume01), now + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0005, now + 0.32);
         osc.connect(gain);
         gain.connect(this.ctx.destination);
         osc.start(now);
@@ -295,10 +330,11 @@ export class ProceduralAsmrAudio {
     filter.frequency.exponentialRampToValueAtTime(Math.max(80, endFreq), now + durationSec);
     filter.Q.value = qVal;
 
+    const scaledPeak = Math.max(0.001, peakGain * this.sfxVolume01);
     const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.exponentialRampToValueAtTime(peakGain, now + 0.025);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + durationSec);
+    gain.gain.setValueAtTime(0.0005, now);
+    gain.gain.exponentialRampToValueAtTime(scaledPeak, now + 0.025);
+    gain.gain.exponentialRampToValueAtTime(0.0005, now + durationSec);
 
     src.connect(filter);
     filter.connect(gain);

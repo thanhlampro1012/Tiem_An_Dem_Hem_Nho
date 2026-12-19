@@ -134,6 +134,63 @@
     .hud-btn:active {
       transform: scale(0.97);
     }
+    .night-quests-bar {
+      display: flex;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      background: #1a100a;
+      border-bottom: 1px solid #3f2617;
+      font-size: 11.5px;
+    }
+    .night-quests-bar::-webkit-scrollbar {
+      display: none;
+    }
+    .quest-chip {
+      flex: 0 0 auto;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(87, 54, 32, 0.42);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      color: var(--text-warm);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .quest-chip.done {
+      background: rgba(22, 163, 74, 0.32);
+      border-color: #86efac;
+      color: #dcfce7;
+    }
+    .achievements-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .achievement-card {
+      padding: 9px 10px;
+      border-radius: 10px;
+      background: #2b1a10;
+      border: 1px solid #4d301d;
+      font-size: 12px;
+      color: var(--text-muted);
+      opacity: 0.78;
+    }
+    .achievement-card.unlocked {
+      background: #23331e;
+      border-color: #4ade80;
+      color: #fef3c7;
+      opacity: 1;
+    }
+    .achievement-card strong {
+      display: block;
+      color: var(--amber-soft);
+      margin-bottom: 2px;
+    }
     /* Sân khấu 2.5D + Phiếu gọi món khách hàng */
     .stage-wrapper {
       position: relative;
@@ -325,11 +382,69 @@
     .asset-loader-bar.done {
       opacity: 0;
     }
+    .welcome-sound-pill {
+      position: absolute;
+      left: 50%;
+      bottom: 8px;
+      transform: translateX(-50%);
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: rgba(20, 12, 8, 0.86);
+      border: 1px solid rgba(253, 224, 71, 0.55);
+      color: var(--amber-soft);
+      font-size: 11.5px;
+      font-weight: 700;
+      white-space: nowrap;
+      max-width: 94%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      pointer-events: none;
+      transition: opacity 0.3s ease;
+    }
+    .welcome-sound-pill.hidden {
+      opacity: 0;
+    }
+    .guide-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 8px;
+      margin: 10px 0;
+    }
+    .guide-card {
+      padding: 10px;
+      border-radius: 10px;
+      background: #311e13;
+      border: 1px solid #573620;
+      font-size: 12px;
+      line-height: 1.45;
+      color: var(--text-muted);
+    }
+    .guide-card strong {
+      display: block;
+      color: var(--amber-soft);
+      margin-bottom: 3px;
+    }
     #asset-loader-fill {
       height: 100%;
       width: 100%;
       background: linear-gradient(90deg, #f59e0b, #fde047);
       transition: width 0.15s ease;
+    }
+    @media (max-width: 560px) {
+      .hud-actions {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        width: 100%;
+      }
+      .hud-actions::-webkit-scrollbar {
+        display: none;
+      }
+      .hud-btn {
+        flex: 0 0 auto;
+        white-space: nowrap;
+      }
     }
     @media (max-width: 420px) {
       .top-hud {
@@ -578,6 +693,48 @@
       background: #271810;
       cursor: default;
     }
+    .settings-panel {
+      margin-top: 14px;
+      padding: 12px;
+      border-radius: 12px;
+      background: #2c1a10;
+      border: 1px solid #573620;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      font-size: 12.5px;
+    }
+    .settings-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .settings-slider-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 1 1 180px;
+    }
+    .settings-slider {
+      flex: 1;
+      min-height: 44px;
+      accent-color: #f59e0b;
+      cursor: pointer;
+    }
+    .save-code-input {
+      flex: 1 1 200px;
+      min-height: 44px;
+      padding: 8px 10px;
+      border-radius: 9px;
+      border: 1px solid #633e26;
+      background: #1a100a;
+      color: var(--text-warm);
+      font-size: 12px;
+      user-select: text;
+      -webkit-user-select: text;
+    }
     .danger-reset-row {
       margin-top: 14px;
       padding-top: 10px;
@@ -618,12 +775,15 @@
         <span class="hud-pill" id="hud-level">⭐ Cấp 1 (0/45 XP)</span>
       </div>
       <div class="hud-actions">
+        <button type="button" class="hud-btn" id="btn-open-guide" aria-label="Mở Hướng Dẫn Nhanh 4 Trạm (phím H)">📖 Hướng Dẫn</button>
         <button type="button" class="hud-btn" id="btn-open-shop" aria-label="Mở Cửa Hàng Trang Trí và Sổ Khách (phím S)">🏮 Trang Trí & Sổ Khách</button>
         <button type="button" class="hud-btn" id="btn-ambience-toggle" aria-label="Bật hoặc tắt tiếng Mưa và nhạc Lo-Fi">🌧️ Mưa & Lo-Fi: Bật</button>
         <button type="button" class="hud-btn" id="btn-audio-toggle" aria-label="Bật hoặc tắt âm thanh ASMR (phím M)">🔊 ASMR: Bật</button>
         <button type="button" class="hud-btn" id="btn-sandbox-toggle" aria-label="Bật chế độ thử đủ 4 trạm">🧪 Thử Đủ 4 Trạm (Lv.12)</button>
       </div>
     </header>
+
+    <div class="night-quests-bar" id="night-quests-bar" aria-label="Nhiệm vụ ca đêm"></div>
 
     <div class="workspace-split">
       <section class="stage-wrapper" aria-label="Sân khấu quán ăn đêm 2.5D">
@@ -637,6 +797,9 @@
           <div class="patience-bar-track">
             <div id="order-patience-fill"></div>
           </div>
+        </div>
+        <div class="welcome-sound-pill" id="welcome-sound-pill" aria-hidden="true">
+          🏮 Chạm bất kỳ đâu để bật âm thanh ASMR mưa đêm & bắt đầu phục vụ
         </div>
         <div class="asset-loader-bar" id="asset-loader-bar" aria-hidden="true">
           <div id="asset-loader-fill"></div>
@@ -662,10 +825,75 @@
         <button type="button" class="hud-btn" id="btn-close-shop" aria-label="Đóng cửa hàng">Đóng ✕</button>
       </div>
       <div id="shop-upgrades-list"></div>
+      <h3 style="margin:14px 0 8px;color:#fde68a;" id="achievements-heading">🏆 Thành Tựu Hẻm Nhỏ</h3>
+      <div id="achievements-list" class="achievements-grid"></div>
       <h3 style="margin:14px 0 8px;color:#fde68a;">📖 Sổ Ký Ức Khách Quen Hẻm Nhỏ</h3>
       <div id="customer-memories-list"></div>
+      <h3 style="margin:14px 0 8px;color:#fde68a;">⚙️ Cài Đặt Nhanh & Chuyển Máy (Save Code)</h3>
+      <div class="settings-panel">
+        <div class="settings-row">
+          <span>Chế độ kết xuất đồ họa:</span>
+          <button type="button" class="hud-btn" id="btn-toggle-graphics">🖼️ Đồ Họa: 55 Ảnh WebP</button>
+        </div>
+        <div class="settings-row">
+          <label for="slider-sfx-vol">🔊 Âm lượng ASMR: <strong id="val-sfx-vol">100%</strong></label>
+          <div class="settings-slider-wrap">
+            <input type="range" id="slider-sfx-vol" class="settings-slider" min="0" max="100" step="5" value="100" />
+          </div>
+        </div>
+        <div class="settings-row">
+          <label for="slider-amb-vol">🌧️ Mưa & Lo-Fi: <strong id="val-amb-vol">100%</strong></label>
+          <div class="settings-slider-wrap">
+            <input type="range" id="slider-amb-vol" class="settings-slider" min="0" max="100" step="5" value="100" />
+          </div>
+        </div>
+        <div class="settings-row">
+          <input type="text" id="input-save-code" class="save-code-input" placeholder="Dán mã lưu MAB1:... để khôi phục tiến trình" aria-label="Ô nhập hoặc sao chép mã lưu tiến trình" />
+          <button type="button" class="hud-btn" id="btn-export-save">📤 Xuất Mã Lưu</button>
+          <button type="button" class="hud-btn" id="btn-import-save">📥 Nhập Mã Lưu</button>
+        </div>
+      </div>
       <div class="danger-reset-row">
         <button type="button" class="secondary-action-btn" id="btn-reset-save">🔄 Đặt Lại Tiến Trình Quán</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="guide-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Hướng Dẫn Chế Biến 4 Trạm và Phím Tắt">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3 style="margin:0;color:#fde68a;">📖 Sổ Tay Đứng Bếp — Tiệm Ăn Đêm Hẻm Nhỏ</h3>
+        <button type="button" class="hud-btn" id="btn-close-guide" aria-label="Đóng hướng dẫn">Đóng ✕</button>
+      </div>
+      <div class="guide-grid">
+        <div class="guide-card">
+          <strong>🍜 Trạm 1: Mì & Phở Nóng (Mở từ Cấp 1)</strong>
+          Chọn Cốt sợi → Chan Nước hầm → Gắp đúng 1–4 Topping theo phiếu → bấm <b>+ Đặt Lên Khay</b>.
+        </div>
+        <div class="guide-card">
+          <strong>🍢 Trạm 2: Nướng Than Hồng (Mở Cấp 4)</strong>
+          Đặt xiên/bánh lên vỉ → canh <b>Mặt A 68–88% (vùng xanh)</b> → bấm <b>Lật Mặt</b> nướng Mặt B → Quét Sốt bóng & Mè rang.
+        </div>
+        <div class="guide-card">
+          <strong>🍤 Trạm 3: Chảo Chiên Giòn (Mở Cấp 8)</strong>
+          Chọn món vào giỏ → <b>Hạ Giỏ 180°C</b> → <b>Nâng Giỏ</b> đúng vùng <b>70–90%</b> → Áo sốt/bột lắc trước khi đặt lên khay.
+        </div>
+        <div class="guide-card">
+          <strong>🧋 Trạm 4: Quầy Pha Nước (Mở Cấp 12)</strong>
+          Rót nền Ombre → Xúc Đá & thả Topping → bấm <b>Kéo Cần Dập Nắp Ly!</b> để niêm kín miệng ly.
+        </div>
+      </div>
+      <div class="guide-card" style="margin-bottom:10px;">
+        <strong>✨ Mẹo Kiếm Nhiều Xu & Điểm Tuyệt Hảo</strong>
+        • Chạm thẳng vào từng món trên <b>Phiếu Gọi Món</b> để nhảy nhanh tới Trạm tương ứng.<br />
+        • Giao đủ <b>Khay Combo</b> thưởng <b>+25%</b>, giờ <b>Mưa Rào 22:00</b> thưởng <b>+15%</b>, <b>Khách Quen (≥3 lần)</b> thưởng <b>+15% Tip</b>, <b>Món Tủ +10%</b> và <b>Chuỗi Nóng +3%..+15%</b>.
+      </div>
+      <div class="guide-card" style="margin-bottom:12px;">
+        <strong>⌨️ Phím Tắt Nhanh Trên Máy Tính</strong>
+        <code>1–4</code>: Chuyển Trạm • <code>Enter</code>: Giao Khay • <code>R</code>: Làm lại món • <code>S</code>: Cửa Hàng • <code>H</code>: Hướng Dẫn • <code>M</code>: Bật/Tắt ASMR • <code>Esc</code>: Đóng bảng.
+      </div>
+      <div style="text-align:center;">
+        <button type="button" class="serve-customer-btn" id="btn-guide-start">🏮 Đã Hiểu — Tiếp Tục Đứng Bếp!</button>
       </div>
     </div>
   </div>
