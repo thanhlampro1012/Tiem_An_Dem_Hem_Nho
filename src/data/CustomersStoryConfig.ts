@@ -13,16 +13,16 @@ export const CUSTOMERS_STORY_CONFIG: readonly CustomerProfileDef[] = [
     favoriteStation: 'noodle',
     favoriteDishLabel: 'Bánh Phở Tươi • Nước Hầm Xương Trong',
     greetings: [
-      'Ngoài trời mưa lạnh quá cháu ơi, cho chú bát gì nóng ấm bụng nhé!',
-      'Ca trực đêm nay yên ắng, ghé làm bữa khuya rồi chú về gác tiếp.'
+      'Cho chú ngồi nhờ tới giờ giao ca nhé.',
+      'Chú gửi cái nón ở đây một chút.'
     ],
     happyLines: [
-      'Nước hầm ngọt thanh đúng vị chú mê, ấm cả người!',
-      'Tay nghề ngày càng lên đấy, mai chú lại ghé!'
+      'Ăn miếng đầu là người ấm hẳn.',
+      'Rồi, chú đủ sức trực tới sáng.'
     ],
     storyMilestones: [
       { visitsRequired: 3, memoryNote: 'Chú Minh kể con gái chú vừa đỗ học bổng đại học trên thành phố.' },
-      { visitsRequired: 8, memoryNote: 'Chú tặng quán chiếc đèn pin dự phòng phòng hôm mưa bão cúp điện.' }
+      { visitsRequired: 8, memoryNote: 'Chú tặng quán chiếc đèn pin dự phòng cho hôm mưa bão cúp điện.' }
     ]
   },
   {
@@ -37,12 +37,12 @@ export const CUSTOMERS_STORY_CONFIG: readonly CustomerProfileDef[] = [
     favoriteStation: 'noodle',
     favoriteDishLabel: 'Mì Ramen Vàng • Nước Miso Kem Béo',
     greetings: [
-      'Em vừa chạy deadline bài ký họa xong, đói hoa cả mắt luôn ạ!',
-      'Ánh đèn quán mình lên màu ấm đẹp y như cảnh phim hoạt hình ấy!'
+      'Em để ống tranh dưới ghế được không?',
+      'Góc này nhìn ra hẻm đẹp ghê.'
     ],
     happyLines: [
-      'Ngon xỉu luôn! Để em vẽ tặng quán một bức tranh treo tường nha!',
-      'Có sức về thức trắng vẽ nốt bản phối cảnh rồi ạ!'
+      'Em vẽ cái tô này vào sổ được không?',
+      'No rồi, giờ mới nghĩ ra màu để tô.'
     ],
     storyMilestones: [
       { visitsRequired: 3, memoryNote: 'Linh ngồi góc bàn ký họa lại chú mèo tam thể của quán vào sổ tay.' },
@@ -61,12 +61,12 @@ export const CUSTOMERS_STORY_CONFIG: readonly CustomerProfileDef[] = [
     favoriteStation: 'grill',
     favoriteDishLabel: 'Xiên Thịt Nướng Than • Sốt Mật Ong Khói',
     greetings: [
-      'Vừa trả xong cuốc khách sân bay, làm nhanh giúp mình bữa khuya nạp pin nhé!',
-      'Đi ngang đầu hẻm ngửi mùi thơm chịu không nổi phải tấp xe vào liền!'
+      'Anh vừa trả khách ở sân bay.',
+      'Cho anh ngồi chỗ nhìn được xe nha.'
     ],
     happyLines: [
-      'Nhanh gọn mà nóng giòn quá đỉnh, chấm quán 5 sao luôn!',
-      'Ăn xong cuốc này là đủ tiền mua quà sinh nhật cho nhóc ở nhà rồi!'
+      'Đúng cái vị hồi nhỏ anh hay ăn.',
+      'Anh về kịp chúc sinh nhật thằng nhỏ rồi.'
     ],
     storyMilestones: [
       { visitsRequired: 3, memoryNote: 'Tuấn thường chỉ đường cho nhiều khách du lịch lạc đường tìm tới quán.' },
@@ -85,12 +85,12 @@ export const CUSTOMERS_STORY_CONFIG: readonly CustomerProfileDef[] = [
     favoriteStation: 'drink',
     favoriteDishLabel: 'Trà Đào Cam Sả • Đào Miếng Vàng',
     greetings: [
-      'Tiếng mưa rơi trên mái tôn quán mình nghe đúng nhịp điệu Lo-fi thật...',
-      'Vừa diễn xong set acoustic cuối, cho mình phần ăn nhâm nhi nhé.'
+      'Anh mới đàn xong suất cuối.',
+      'Gửi cây đàn sát vách giùm anh nha.'
     ],
     happyLines: [
-      'Hương vị tròn trịa như một bản hòa âm ấm áp giữa đêm mưa.',
-      'Hôm nào rảnh mình gửi tặng băng cassette nhạc Lo-fi mới thu cho đài radio quán nhé!'
+      'Anh ăn hết lúc nào không hay.',
+      'Bữa sau anh đàn tặng quán một bài.'
     ],
     storyMilestones: [
       { visitsRequired: 3, memoryNote: 'Khoa viết giai điệu bài "Đèn Vàng Cuối Hẻm" ngay trên chiếc bàn gỗ góc quán.' },
@@ -109,12 +109,12 @@ export const CUSTOMERS_STORY_CONFIG: readonly CustomerProfileDef[] = [
     favoriteStation: 'noodle',
     favoriteDishLabel: 'Miến Dong Dai • Nước Hầm Xương Trong',
     greetings: [
-      'Đêm mưa bà khó ngủ, ra làm món nhẹ ấm lòng rồi về nghỉ.',
-      'Nhìn quán con đông khách sáng đèn ấm áp cả con hẻm, bà mừng lắm.'
+      'Bà chưa buồn ngủ, ghé coi con bán.',
+      'Ngồi đây nghe mưa cũng vui.'
     ],
     happyLines: [
-      'Vừa miệng lắm con ạ, nêm nếm khéo chẳng kém đầu bếp xưa!',
-      'Giữ gìn sức khỏe nhé, thức khuya bán hàng nhớ uống nước ấm.'
+      'Nêm vừa lắm, khỏi thêm gì nữa.',
+      'Bà về nha, lát nhớ đóng cửa sau.'
     ],
     storyMilestones: [
       { visitsRequired: 3, memoryNote: 'Bà Sáu chỉ bí quyết hầm xương thêm một nhánh hành nướng cho nước trong veo.' },
@@ -133,12 +133,12 @@ export const CUSTOMERS_STORY_CONFIG: readonly CustomerProfileDef[] = [
     favoriteStation: 'fryer',
     favoriteDishLabel: 'Há Cảo Vàng Ruộm • Sốt Chua Ngọt',
     greetings: [
-      'Cả ngày họp hành chưa kịp ăn bữa tử tế, cứu đói chị với!',
-      'Bước qua tấm rèm vải vào quán thấy mọi mệt mỏi công sở tan biến hết.'
+      'Chị còn nguyên cái laptop trong túi đây.',
+      'Hôm nay chị được về trước cả sếp.'
     ],
     happyLines: [
-      'Đúng món chị thèm từ chiều tới giờ, xứng đáng điểm mười!',
-      'Mai chị rủ mấy bạn cùng phòng ghé ủng hộ Combo lớn luôn!'
+      'Giờ chị mới thấy hết nhức đầu.',
+      'Thôi, tối nay khỏi mở máy nữa.'
     ],
     storyMilestones: [
       { visitsRequired: 3, memoryNote: 'Chị Hà bảo chính bát đồ nóng ở quán giúp chị quyết định sống chậm lại.' },
@@ -157,12 +157,12 @@ export const CUSTOMERS_STORY_CONFIG: readonly CustomerProfileDef[] = [
     favoriteStation: 'grill',
     favoriteDishLabel: 'Xiên Bò Cuộn Nấm • Bơ Tỏi Thảo Mộc',
     greetings: [
-      'Tôi nghe đồn trong hẻm có tiệm đêm canh nhiệt bếp rất chuẩn, để tôi thử xem.',
-      'Độ nóng của nước dùng và độ vàng giòn của món nướng là thước đo người đứng bếp.'
+      'Tôi ngồi gần bếp được không?',
+      'Mùi thơm bay ra tận đầu hẻm.'
     ],
     happyLines: [
-      'Tuyệt hảo! Canh đúng điểm chín vàng giòn không sai một nhịp!',
-      'Tiệm nhỏ mà tâm huyết lớn, tôi nhất định sẽ giới thiệu trên tạp chí ẩm thực đêm.'
+      'Độ lửa này vừa đẹp.',
+      'Lần sau cho tôi xin chút bí quyết nhé.'
     ],
     storyMilestones: [
       { visitsRequired: 3, memoryNote: 'Ông Kenji ghi tên quán vào sổ tay "10 Quán Đêm Đáng Ghé Nhất Châu Á".' },
@@ -181,12 +181,12 @@ export const CUSTOMERS_STORY_CONFIG: readonly CustomerProfileDef[] = [
     favoriteStation: 'drink',
     favoriteDishLabel: 'Soda Việt Quất Hai Tầng • Trân Châu Đen',
     greetings: [
-      'Mọi người trên kênh khen quán mình lên hình lung linh lắm, cho Miu gọi Combo quay clip nha!',
-      'Tiếng xèo xèo với khói bay lên nhìn mê chữ ê kéo dài luôn á!'
+      'Em quay mỗi cái bàn thôi nha.',
+      'Em vừa đi bộ hết con hẻm luôn.'
     ],
     happyLines: [
-      'Trời ơi lên hình đẹp xuất sắc mà vị còn đỉnh hơn! Clip này chắc chắn triệu view!',
-      'Cảm ơn chủ quán nha, fan của Miu đang hỏi địa chỉ ầm ầm kìa!'
+      'Khoan, để em chụp một tấm đã.',
+      'Ăn hết rồi mới nhớ chưa chụp hình.'
     ],
     storyMilestones: [
       { visitsRequired: 3, memoryNote: 'Video ASMR quay góc bếp quán bạn của Miu thu hút hàng nghìn khách mới.' },

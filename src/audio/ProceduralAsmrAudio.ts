@@ -8,7 +8,10 @@ export class ProceduralAsmrAudio {
   private ambienceEnabled = true;
   private sfxVolume01 = 1.0;
   private ambienceVolume01 = 1.0;
+  private storm = false;
+  private fanTimer = 0;
   private rainGain: GainNode | null = null;
+  private cachedNoiseBuf: AudioBuffer | null = null;
   private isPausedByVisibility = false;
   private lofiTimer: number | null = null;
   private chordStep = 0;
@@ -69,8 +72,8 @@ export class ProceduralAsmrAudio {
   private syncAmbienceGain(): void {
     if (!this.ctx || !this.rainGain) return;
     const active = this.enabled && this.ambienceEnabled && !this.isPausedByVisibility;
-    const targetGain = active ? 0.032 * this.ambienceVolume01 : 0;
-    this.rainGain.gain.setTargetAtTime(targetGain, this.ctx.currentTime, 0.12);
+    const targetGain = active ? (this.storm ? 0.047 : 0.025) * this.ambienceVolume01 : 0;
+    this.rainGain.gain.setTargetAtTime(targetGain, this.ctx.currentTime, 0.45);
   }
 
   private canPlaySfx(): boolean {
@@ -139,7 +142,7 @@ export class ProceduralAsmrAudio {
     filter.frequency.value = 640;
 
     const gain = this.ctx.createGain();
-    gain.gain.value = this.enabled && this.ambienceEnabled ? 0.032 * this.ambienceVolume01 : 0;
+    gain.gain.value = this.enabled && this.ambienceEnabled ? (this.storm ? 0.047 : 0.025) * this.ambienceVolume01 : 0;
 
     noise.connect(filter);
     filter.connect(gain);
@@ -204,10 +207,76 @@ export class ProceduralAsmrAudio {
         osc.stop(startAt + 2.6);
         overtone.stop(startAt + 2.6);
       }
+
+      // Nốt giai điệu Lo-Fi ấm ngẫu hứng nhẹ ở nhịp giữa
+      const melodyPool = [523.25, 587.33, 659.25, 783.99, 659.25, 440.0];
+      const melFreq = melodyPool[this.chordStep % melodyPool.length]!;
+      const melStart = now + 1.15;
+      const melOsc = this.ctx.createOscillator();
+      const melGain = this.ctx.createGain();
+      melOsc.type = 'sine';
+      melOsc.frequency.setValueAtTime(melFreq, melStart);
+      melGain.gain.setValueAtTime(0.0001, melStart);
+      melGain.gain.exponentialRampToValueAtTime(Math.max(0.0002, peakChordGain * 0.72), melStart + 0.08);
+      melGain.gain.exponentialRampToValueAtTime(0.0001, melStart + 1.25);
+      melOsc.connect(melGain);
+      melGain.connect(lp);
+      melOsc.start(melStart);
+      melOsc.stop(melStart + 1.3);
     }, 3100);
   }
 
-  public playTapPlop(pitch = 420): void {
+  private connectOutput(node: AudioNode, pan = 0): void {
+    if (!this.ctx) return;
+    if (Math.abs(pan) > 0.02 && typeof this.ctx.createStereoPanner === 'function') {
+      const panner = this.ctx.createStereoPanner();
+      panner.pan.value = Math.max(-0.85, Math.min(0.85, pan));
+      node.connect(panner);
+      panner.connect(this.ctx.destination);
+    } else {
+      node.connect(this.ctx.destination);
+    }
+  }
+
+  private ensureCachedNoiseBuffer(): AudioBuffer | null {
+    if (!this.ctx) return null;
+    if (!this.cachedNoiseBuf) {
+      const len = Math.max(1, Math.floor(this.ctx.sampleRate * 1.2));
+      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const ch = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        ch[i] = Math.random() * 2 - 1;
+      }
+      this.cachedNoiseBuf = buf;
+    }
+    return this.cachedNoiseBuf;
+  }
+
+  public setWeather(storm: boolean): void {
+    if (this.storm === storm) return;
+    this.storm = storm;
+    this.syncAmbienceGain();
+  }
+
+  public tickFan(dt: number, pan: number): void {
+    this.fanTimer -= dt;
+    if (this.fanTimer > 0 || !this.ambienceEnabled) return;
+    this.fanTimer = 0.88 + Math.random() * 0.14;
+    if (this.ambienceVolume01 > 0) this.playSweptNoiseBurst(1.08, 155, 122, 0.019 * this.ambienceVolume01, 4, pan);
+  }
+
+  public playChairSlide(pan: number): void {
+    this.playSweptNoiseBurst(0.29, 380 + Math.random() * 100, 145, 0.038, 3.4, pan);
+  }
+
+  public playBowlClink(pan: number): void {
+    const tone = 1180 + Math.random() * 90;
+    this.playTapPlop(tone, pan, 0.022);
+    this.playTapPlop(tone * 1.7, pan, 0.009);
+    this.playSweptNoiseBurst(0.085, 480, 170, 0.028, 1.6, pan);
+  }
+
+  public playTapPlop(pitch = 420, pan = 0, volume = 0.04): void {
     if (!this.canPlaySfx() || !this.ctx) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
@@ -215,53 +284,103 @@ export class ProceduralAsmrAudio {
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(pitch, now);
     osc.frequency.exponentialRampToValueAtTime(pitch * 1.45, now + 0.08);
-    gain.gain.setValueAtTime(Math.max(0.001, 0.055 * this.sfxVolume01), now);
+    gain.gain.setValueAtTime(Math.max(0.001, volume * this.sfxVolume01), now);
     gain.gain.exponentialRampToValueAtTime(0.0005, now + 0.1);
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    this.connectOutput(gain, pan);
     osc.start(now);
     osc.stop(now + 0.11);
   }
 
-  public playBrothPour(): void {
-    // 1. Tiếng múc & rót nước hầm ấm áp có độ biến thiên tần số
-    this.playSweptNoiseBurst(0.42, 360, 740, 0.068, 1.8);
-    this.playTapPlop(310);
+  public playBrothPour(pan = 0): void {
+    // 1. Tiếng múc & rót nước hầm đa lớp + 3 tiếng ục giọt nước cộng hưởng (có định vị không gian 3D)
+    this.playSweptNoiseBurst(0.45, 340, 760, 0.068, 1.8, pan);
+    [290, 380, 460].forEach((f, idx) => {
+      setTimeout(() => {
+        if (this.canPlaySfx()) this.playTapPlop(f, pan);
+      }, idx * 95);
+    });
   }
 
-  public playCharcoalSizzle(): void {
-    // 2. Tiếng xèo xèo biến thiên khi đặt xiên / lật mặt trên vỉ than hồng
-    this.playSweptNoiseBurst(0.36, 2100, 3100, 0.058, 1.3);
+  public playCharcoalSizzle(pan = 0): void {
+    // 2. Tiếng xèo xèo biến thiên + nổ lách tách mỡ li ti trên vỉ than hồng
+    this.playSweptNoiseBurst(0.38, 2000, 3300, 0.058, 1.3, pan);
+    [85, 190].forEach((delay) => {
+      setTimeout(() => {
+        if (this.canPlaySfx()) this.playSweptNoiseBurst(0.06, 3600, 4800, 0.032, 2.5, pan);
+      }, delay);
+    });
   }
 
-  public playSauceBrush(): void {
-    // Tiếng phết sốt bóng / rắc gia vị dịu tay
-    this.playSweptNoiseBurst(0.2, 1100, 1750, 0.042, 2.0);
+  public playSauceBrush(pan = 0): void {
+    this.playSweptNoiseBurst(0.22, 1100, 1850, 0.044, 2.0, pan);
   }
 
-  public playDeepFryCrackle(): void {
-    // 3. Tiếng bọt dầu sôi giòn lách tách ở Trạm 3
-    this.playSweptNoiseBurst(0.42, 2800, 3900, 0.062, 1.5);
-    setTimeout(() => {
-      if (this.canPlaySfx()) this.playSweptNoiseBurst(0.18, 3400, 4200, 0.04, 2.2);
-    }, 110);
+  public playDeepFryCrackle(pan = 0): void {
+    // 3. Tiếng nhúng ngập dầu trầm + chùm bọt dầu sôi giòn 180°C
+    this.playSweptNoiseBurst(0.18, 420, 920, 0.05, 1.4, pan);
+    this.playSweptNoiseBurst(0.44, 2800, 4400, 0.064, 1.5, pan);
+    [100, 210].forEach((delay) => {
+      setTimeout(() => {
+        if (this.canPlaySfx()) this.playSweptNoiseBurst(0.14, 3400, 4900, 0.04, 2.2, pan);
+      }, delay);
+    });
   }
 
-  public playIceClink(): void {
+  public playFootstep(pan = 0): void {
+    if (!this.canPlaySfx() || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(145 + Math.random() * 25, now);
+    osc.frequency.exponentialRampToValueAtTime(68, now + 0.045);
+    gain.gain.setValueAtTime(Math.max(0.0006, 0.018 * this.sfxVolume01), now);
+    gain.gain.exponentialRampToValueAtTime(0.0004, now + 0.05);
+    osc.connect(gain);
+    this.connectOutput(gain, pan);
+    osc.start(now);
+    osc.stop(now + 0.055);
+  }
+
+  public playTableClean(pan = 0): void {
+    this.playSweptNoiseBurst(0.16, 1500, 2400, 0.042, 2.2, pan);
+    this.playTapPlop(740, pan);
+  }
+
+  public playCatPurr(pan = 0): void {
+    if (!this.canPlaySfx() || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.exponentialRampToValueAtTime(690, now + 0.12);
+    osc.frequency.exponentialRampToValueAtTime(460, now + 0.28);
+    gain.gain.setValueAtTime(0.0005, now);
+    gain.gain.exponentialRampToValueAtTime(Math.max(0.001, 0.042 * this.sfxVolume01), now + 0.06);
+    gain.gain.exponentialRampToValueAtTime(0.0005, now + 0.30);
+    osc.connect(gain);
+    this.connectOutput(gain, pan);
+    osc.start(now);
+    osc.stop(now + 0.32);
+  }
+
+  public playIceClink(pan = 0): void {
     // 4. Tiếng đá viên chạm thành ly lanh canh
-    this.playTapPlop(1220);
+    this.playTapPlop(1220, pan);
     setTimeout(() => {
-      if (this.canPlaySfx()) this.playTapPlop(1540);
+      if (this.canPlaySfx()) this.playTapPlop(1540, pan);
     }, 55);
     setTimeout(() => {
-      if (this.canPlaySfx()) this.playTapPlop(1880);
+      if (this.canPlaySfx()) this.playTapPlop(1880, pan);
     }, 115);
   }
 
-  public playCupSealClack(): void {
+  public playCupSealClack(pan = 0): void {
     // 5. Tiếng "cạch" cơ học khi kéo cần dập nắp ly
-    this.playSweptNoiseBurst(0.09, 980, 620, 0.09, 1.6);
-    this.playTapPlop(230);
+    this.playSweptNoiseBurst(0.09, 980, 620, 0.09, 1.6, pan);
+    this.playTapPlop(230, pan);
   }
 
   public playDoorChime(): void {
@@ -287,23 +406,104 @@ export class ProceduralAsmrAudio {
     });
   }
 
-  public playGoldenDing(): void {
+  public playGoldenDing(pan = 0): void {
     if (!this.canPlaySfx()) return;
-    this.playTapPlop(880);
+    this.playTapPlop(880, pan);
     setTimeout(() => {
-      if (this.canPlaySfx()) this.playTapPlop(1174.66);
+      if (this.canPlaySfx()) this.playTapPlop(1174.66, pan);
     }, 65);
   }
 
-  public playCoinChime(isCombo = false): void {
+  public playCoinChime(isCombo = false, pan = 0): void {
     // 7. Tiếng đồng xu ngân vang khi thu tiền + tiền Tip
     if (!this.canPlaySfx()) return;
-    const freqs = isCombo ? [587.33, 783.99, 987.77, 1174.66] : [659.25, 880.0, 1046.5];
+    const freqs = isCombo ? [659.25, 987.77] : [783.99];
     freqs.forEach((f, idx) => {
       setTimeout(() => {
-        if (this.canPlaySfx()) this.playTapPlop(f);
+        if (this.canPlaySfx()) this.playTapPlop(f, pan, 0.022);
       }, idx * 65);
     });
+  }
+
+  public playDistantThunder(pan = 0): void {
+    // Tiếng sấm rền xa dịu trong cơn mưa rào 22:00 (tôn trọng âm lượng Mưa & Lo-Fi)
+    if (
+      !this.enabled ||
+      !this.ambienceEnabled ||
+      this.ambienceVolume01 <= 0.01 ||
+      this.isPausedByVisibility ||
+      !this.ctx ||
+      this.ctx.state !== 'running'
+    ) {
+      return;
+    }
+    const buf = this.ensureCachedNoiseBuffer();
+    if (!buf) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(145, now);
+    lp.frequency.exponentialRampToValueAtTime(48, now + 1.8);
+
+    const gain = this.ctx.createGain();
+    const peak = Math.max(0.001, 0.052 * this.ambienceVolume01);
+    gain.gain.setValueAtTime(0.0005, now);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.16);
+    gain.gain.exponentialRampToValueAtTime(0.0005, now + 1.85);
+
+    src.connect(lp);
+    lp.connect(gain);
+    this.connectOutput(gain, pan);
+    src.start(now);
+    src.stop(now + 1.9);
+  }
+
+  public playPassingScooter(direction: 1 | -1): void {
+    // Tiếng xe máy chạy lướt xa ngoài hẻm mưa có hiệu ứng Doppler + lia trái/phải đồng bộ ánh đèn pha!
+    if (
+      !this.enabled ||
+      !this.ambienceEnabled ||
+      this.ambienceVolume01 <= 0.01 ||
+      this.isPausedByVisibility ||
+      !this.ctx ||
+      this.ctx.state !== 'running'
+    ) {
+      return;
+    }
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(118, now);
+    osc.frequency.exponentialRampToValueAtTime(132, now + 0.75);
+    osc.frequency.exponentialRampToValueAtTime(84, now + 2.0);
+
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(240, now);
+
+    const gain = this.ctx.createGain();
+    const peak = Math.max(0.0004, 0.012 * this.ambienceVolume01);
+    gain.gain.setValueAtTime(0.0002, now);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.85);
+    gain.gain.exponentialRampToValueAtTime(0.0002, now + 2.05);
+
+    osc.connect(lp);
+    lp.connect(gain);
+    if (typeof this.ctx.createStereoPanner === 'function') {
+      const panner = this.ctx.createStereoPanner();
+      panner.pan.setValueAtTime(direction > 0 ? -0.82 : 0.82, now);
+      panner.pan.linearRampToValueAtTime(direction > 0 ? 0.82 : -0.82, now + 2.0);
+      gain.connect(panner);
+      panner.connect(this.ctx.destination);
+    } else {
+      gain.connect(this.ctx.destination);
+    }
+    osc.start(now);
+    osc.stop(now + 2.1);
   }
 
   private playSweptNoiseBurst(
@@ -311,17 +511,16 @@ export class ProceduralAsmrAudio {
     startFreq: number,
     endFreq: number,
     peakGain: number,
-    qVal: number
+    qVal: number,
+    pan = 0
   ): void {
     if (!this.canPlaySfx() || !this.ctx) return;
-    const len = Math.floor(this.ctx.sampleRate * durationSec);
-    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
-    const ch = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) {
-      ch[i] = Math.random() * 2 - 1;
-    }
+    const buf = this.ensureCachedNoiseBuffer();
+    if (!buf) return;
     const src = this.ctx.createBufferSource();
     src.buffer = buf;
+    const maxOffset = Math.max(0, buf.duration - durationSec - 0.05);
+    const startOffset = Math.random() * maxOffset;
 
     const now = this.ctx.currentTime;
     const filter = this.ctx.createBiquadFilter();
@@ -338,7 +537,7 @@ export class ProceduralAsmrAudio {
 
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(this.ctx.destination);
-    src.start(now);
+    this.connectOutput(gain, pan);
+    src.start(now, startOffset, durationSec + 0.02);
   }
 }

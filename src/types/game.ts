@@ -99,6 +99,7 @@ export interface CustomerOrder {
 export type HeatStatus = 'raw' | 'golden' | 'burnt';
 export type CustomerMood = 'eager' | 'waiting' | 'impatient' | 'happy' | 'disappointed';
 export type NightQuestKind = 'perfect_orders' | 'combo_orders' | 'golden_heat' | 'streak_reach' | 'fast_serve';
+export type PerfPresetId = 'high' | 'balanced' | 'low';
 
 export interface NightQuest {
   id: string;
@@ -189,5 +190,12 @@ export interface SaveDataV1 {
   sfxVolume: number;
   ambienceVolume: number;
   useWebpSprites: boolean;
+  perfPreset: PerfPresetId;
+  fpsCap: 30 | 60;
+  dprCap: number;
+  shadows3d: boolean;
+  weatherFx: boolean;
+  showFpsHud: boolean;
+  zenMode: boolean;
   checksum: number;
 }

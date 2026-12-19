@@ -3,7 +3,7 @@ import {
   DECOR_UPGRADES_CONFIG,
   USE_CUSTOM_WEBP_SPRITES
 } from '../data/DecorUpgradesConfig.ts';
-import type { SaveDataV1 } from '../types/game.ts';
+import type { PerfPresetId, SaveDataV1 } from '../types/game.ts';
 import { ACHIEVEMENTS_CONFIG, computeLevelFromXp } from './GameCore.ts';
 
 export const SAVE_STORAGE_KEY = 'tiem_an_dem_save_v1';
@@ -61,7 +61,14 @@ export function createDefaultSave(): SaveDataV1 {
     ambienceEnabled: true,
     sfxVolume: 100,
     ambienceVolume: 100,
-    useWebpSprites: USE_CUSTOM_WEBP_SPRITES
+    useWebpSprites: USE_CUSTOM_WEBP_SPRITES,
+    perfPreset: 'balanced',
+    fpsCap: 60,
+    dprCap: 1.5,
+    shadows3d: true,
+    weatherFx: true,
+    showFpsHud: false,
+    zenMode: false
   };
   return {
     ...base,
@@ -149,6 +156,17 @@ export function sanitizeSaveData(raw: unknown): SaveDataV1 {
   const ambienceVolume = sanitizeInt(obj['ambienceVolume'], 100, 0, 100);
   const useWebpSprites =
     typeof obj['useWebpSprites'] === 'boolean' ? obj['useWebpSprites'] : USE_CUSTOM_WEBP_SPRITES;
+  const rawPreset = obj['perfPreset'];
+  const perfPreset: PerfPresetId =
+    rawPreset === 'high' || rawPreset === 'balanced' || rawPreset === 'low' ? rawPreset : 'balanced';
+  const fpsCap: 30 | 60 = obj['fpsCap'] === 30 ? 30 : 60;
+  const rawDpr = obj['dprCap'];
+  const dprCap =
+    rawDpr === 0.75 || rawDpr === 1 || rawDpr === 1.5 || rawDpr === 2 ? rawDpr : 1.5;
+  const shadows3d = typeof obj['shadows3d'] === 'boolean' ? obj['shadows3d'] : true;
+  const weatherFx = typeof obj['weatherFx'] === 'boolean' ? obj['weatherFx'] : true;
+  const showFpsHud = typeof obj['showFpsHud'] === 'boolean' ? obj['showFpsHud'] : false;
+  const zenMode = typeof obj['zenMode'] === 'boolean' ? obj['zenMode'] : false;
 
   const cleanBase: Omit<SaveDataV1, 'checksum'> = {
     version: 1,
@@ -170,7 +188,14 @@ export function sanitizeSaveData(raw: unknown): SaveDataV1 {
     ambienceEnabled,
     sfxVolume,
     ambienceVolume,
-    useWebpSprites
+    useWebpSprites,
+    perfPreset,
+    fpsCap,
+    dprCap,
+    shadows3d,
+    weatherFx,
+    showFpsHud,
+    zenMode
   };
 
   return {

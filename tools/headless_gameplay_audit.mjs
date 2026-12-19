@@ -440,8 +440,46 @@ function runHeadlessAudit() {
   assert.ok(vipMedRes.accuracyScore < 90);
   assert.equal(vipMedRes.vipBonusCoins, 0, 'Đơn VIP dưới 90% không được nhận thưởng VIP x1.5');
 
+  // 11. Kiểm tra lọc an toàn toàn bộ 7 tùy chọn tối ưu Máy Yếu & Chế Độ Thư Giãn + MAB1 roundtrip
+  const badPerfSave = sanitizeSaveData({
+    perfPreset: 'ultra_hacked',
+    fpsCap: 144,
+    dprCap: 8,
+    shadows3d: 'invalid',
+    weatherFx: 123,
+    showFpsHud: 'yes',
+    zenMode: null
+  });
+  assert.equal(badPerfSave.perfPreset, 'balanced', 'perfPreset lạ phải rơi về balanced');
+  assert.equal(badPerfSave.fpsCap, 60, 'fpsCap ngoài 30/60 phải rơi về 60');
+  assert.equal(badPerfSave.dprCap, 1.5, 'dprCap ngoài danh sách hợp lệ phải rơi về 1.5');
+  assert.equal(badPerfSave.shadows3d, true);
+  assert.equal(badPerfSave.weatherFx, true);
+  assert.equal(badPerfSave.showFpsHud, false);
+  assert.equal(badPerfSave.zenMode, false);
+
+  const lowEndSave = sanitizeSaveData({
+    ...createDefaultSave(),
+    perfPreset: 'low',
+    fpsCap: 30,
+    dprCap: 0.75,
+    shadows3d: false,
+    weatherFx: false,
+    showFpsHud: true,
+    zenMode: true
+  });
+  const lowEndRestored = importSaveCode(exportSaveCode(lowEndSave));
+  assert.ok(lowEndRestored !== null, 'Mã lưu MAB1 cấu hình Máy Yếu + Thư Giãn phải khôi phục thành công');
+  assert.equal(lowEndRestored.perfPreset, 'low');
+  assert.equal(lowEndRestored.fpsCap, 30);
+  assert.equal(lowEndRestored.dprCap, 0.75);
+  assert.equal(lowEndRestored.shadows3d, false);
+  assert.equal(lowEndRestored.weatherFx, false);
+  assert.equal(lowEndRestored.showFpsHud, true);
+  assert.equal(lowEndRestored.zenMode, true);
+
   console.log(
-    `[OK] Headless Gameplay Audit PASSED: 1500 orders, 194 layered variants, Lv4@${ordersToLv4} orders, Lv8@${ordersToLv8} orders, Lv12@${ordersToLv12} orders, VIP+Quests+Achievements+Save+AssetLoader 100%.`
+    `[OK] Headless Gameplay Audit PASSED: 1500 orders, 194 layered variants, Lv4@${ordersToLv4} orders, Lv8@${ordersToLv8} orders, Lv12@${ordersToLv12} orders, VIP+Quests+Achievements+LowEnd+Zen+Save+AssetLoader 100%.`
   );
 }
 
