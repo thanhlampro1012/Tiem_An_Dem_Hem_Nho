@@ -1,0 +1,36 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "1. Kiểm Định Toàn Diện Dự Án (Verify Project)",
+      "type": "shell",
+      "command": "python3 tools/build_standalone_mvp.py && python3 tools/verify_project.py",
+      "group": {
+        "kind": "test",
+        "isDefault": true
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      }
+    },
+    {
+      "label": "2. Đóng Gói Lại Bản Chạy Ngay PLAY_NOW_MVP.html",
+      "type": "shell",
+      "command": "python3 tools/build_standalone_mvp.py",
+      "group": "build"
+    },
+    {
+      "label": "3. Khởi Tạo Lại 55 Ảnh WebP Mẫu",
+      "type": "shell",
+      "command": "python3 tools/generate_starter_webp_assets.py",
+      "group": "build"
+    },
+    {
+      "label": "4. Chạy Vite Dev Server",
+      "type": "shell",
+      "command": "npm run dev",
+      "isBackground": true
+    }
+  ]
+}

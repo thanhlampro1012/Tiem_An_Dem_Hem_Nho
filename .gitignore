@@ -1,0 +1,19 @@
+# Dependencies & build output
+node_modules/
+dist/
+tools/.compiled_esm/
+
+# Capacitor native builds (generated via cap add)
+android/
+ios/
+
+# Local temp & OS files
+_temp/
+*.log
+.DS_Store
+Thumbs.db
+
+# Environment & secrets
+.env
+.env.*
+!.env.example

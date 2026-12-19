@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#120d0a" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <title>Tiệm Ăn Đêm Hẻm Nhỏ — Midnight Alley Bistro (2.5D Web-First)</title>
+  <style>
+    :root {
+      --bg-dark: #120d0a;
+      --panel-wood: #231710;
+      --panel-border: #573620;
+      --amber-glow: #f59e0b;
+      --amber-soft: #fde68a;
+      --text-warm: #fffbeb;
+      --text-muted: #d6c5b3;
+      --emerald: #16a34a;
+    }
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      overscroll-behavior: contain;
+      touch-action: manipulation;
+      background: var(--bg-dark);
+      color: var(--text-warm);
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    }
+    button {
+      touch-action: manipulation;
+      font-family: inherit;
+    }
+    button:focus-visible {
+      outline: 2px solid #fde047;
+      outline-offset: 2px;
+    }
+    #app-shell {
+      display: flex;
+      flex-direction: column;
+      max-width: 1120px;
+      height: 100dvh;
+      margin: 0 auto;
+      padding-top: env(safe-area-inset-top, 0px);
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+      padding-left: env(safe-area-inset-left, 0px);
+      padding-right: env(safe-area-inset-right, 0px);
+      background: radial-gradient(circle at 50% 25%, #2b1a10, #120d0a 75%);
+    }
+    .workspace-split {
+      display: flex;
+      flex-direction: column;
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .kitchen-column {
+      display: flex;
+      flex-direction: column;
+      flex: 0 1 auto;
+      min-height: 0;
+      overflow: hidden;
+    }
+    /* Chia đôi màn hình 2 cột thông minh khi xoay ngang điện thoại thấp (ví dụ 667x375, 844x390) */
+    @media (max-height: 540px) and (min-width: 560px) {
+      .workspace-split {
+        flex-direction: row;
+      }
+      .stage-wrapper {
+        flex: 1 1 46% !important;
+        min-height: 100% !important;
+        border-bottom: none !important;
+        border-right: 2px solid #6e4226;
+      }
+      .kitchen-column {
+        flex: 1 1 54%;
+        height: 100%;
+      }
+      .controls-scroll-area {
+        flex: 1 1 auto !important;
+      }
+    }
+    /* Thanh HUD trên cùng */
+    .top-hud {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 6px 10px;
+      background: rgba(24, 15, 10, 0.94);
+      border-bottom: 1px solid var(--panel-border);
+      font-size: 13px;
+    }
+    .hud-stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-weight: 700;
+    }
+    .hud-pill {
+      padding: 4px 9px;
+      border-radius: 999px;
+      background: rgba(87, 54, 32, 0.55);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      white-space: nowrap;
+    }
+    .hud-actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .hud-btn {
+      min-height: 44px;
+      min-width: 44px;
+      padding: 6px 11px;
+      border-radius: 10px;
+      border: 1px solid rgba(253, 230, 138, 0.45);
+      background: #3b2314;
+      color: var(--amber-soft);
+      font-weight: 700;
+      font-size: 12px;
+      cursor: pointer;
+      transition: transform 0.1s ease, background-color 0.15s ease;
+    }
+    .hud-btn:active {
+      transform: scale(0.97);
+    }
+    /* Sân khấu 2.5D + Phiếu gọi món khách hàng */
+    .stage-wrapper {
+      position: relative;
+      flex: 1 1 38%;
+      min-height: 180px;
+      width: 100%;
+      overflow: hidden;
+      border-bottom: 2px solid #6e4226;
+    }
+    #diorama-canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .order-ticket-overlay {
+      position: absolute;
+      left: 8px;
+      right: 8px;
+      top: 6px;
+      max-width: 540px;
+      padding: 7px 10px;
+      border-radius: 12px;
+      background: rgba(20, 13, 9, 0.84);
+      backdrop-filter: blur(4px);
+      border: 1px solid rgba(245, 158, 11, 0.45);
+      pointer-events: none;
+    }
+    .order-header-line {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--amber-soft);
+    }
+    .order-quote {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      margin: 2px 0 5px;
+      font-style: italic;
+    }
+    .order-items-wrap {
+      display: flex;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      gap: 8px;
+      pointer-events: auto;
+      padding-bottom: 2px;
+    }
+    .order-item-pill {
+      flex: 0 0 auto;
+      min-height: 44px;
+      min-width: 44px;
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: rgba(217, 119, 6, 0.28);
+      border: 1px solid rgba(253, 230, 138, 0.4);
+      color: #fffbeb;
+      pointer-events: auto;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .order-item-pill.matched {
+      background: rgba(22, 163, 74, 0.38);
+      border-color: #86efac;
+      color: #dcfce7;
+    }
+    .tray-dish-chip.matched {
+      border-color: #4ade80;
+      background: #173322;
+    }
+    .tray-dish-chip.warn-burnt {
+      border-color: #f87171;
+      background: #3f1818;
+    }
+    .station-tab-btn.cooking-golden {
+      border-color: #4ade80;
+      box-shadow: 0 0 8px rgba(74, 222, 128, 0.45);
+    }
+    .station-tab-btn.cooking-burnt {
+      border-color: #ef4444;
+      box-shadow: 0 0 8px rgba(239, 68, 68, 0.55);
+    }
+    .patience-bar-track {
+      height: 4px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.14);
+      margin-top: 5px;
+      overflow: hidden;
+    }
+    #order-patience-fill {
+      height: 100%;
+      width: 100%;
+      background: #22c55e;
+      transition: width 0.15s linear;
+    }
+    /* Thanh chuyển 4 Trạm */
+    .station-tabs {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      padding: 6px 8px;
+      background: #1a110b;
+    }
+    .station-tab-btn {
+      min-height: 44px;
+      min-width: 44px;
+      padding: 6px 4px;
+      border-radius: 9px;
+      border: 1px solid #4d301d;
+      background: #291a11;
+      color: var(--text-muted);
+      font-weight: 700;
+      font-size: 12px;
+      cursor: pointer;
+      transition: transform 0.1s ease, border-color 0.15s ease;
+    }
+    .station-tab-btn.active {
+      background: linear-gradient(180deg, #d97706, #9a3412);
+      color: #fffbeb;
+      border-color: #fde68a;
+    }
+    .station-tab-btn.locked {
+      opacity: 0.62;
+    }
+    /* Khu vực điều khiển nguyên liệu trạm đang mở */
+    .station-hint-bar {
+      padding: 5px 10px;
+      background: #20140d;
+      border-bottom: 1px solid #3f2617;
+      color: var(--amber-soft);
+      font-size: 11.5px;
+      font-weight: 600;
+      line-height: 1.35;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .controls-scroll-area {
+      flex: 0 1 auto;
+      overflow-y: auto;
+      padding: 6px 10px;
+      background: var(--panel-wood);
+    }
+    .ctrl-group {
+      margin-bottom: 6px;
+    }
+    .ctrl-group-title {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--amber-soft);
+      margin-bottom: 4px;
+    }
+    .ctrl-btn-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .ing-btn {
+      min-height: 44px;
+      min-width: 44px;
+      padding: 7px 11px;
+      border-radius: 10px;
+      border: 1px solid #633e26;
+      background: #362115;
+      color: var(--text-warm);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.1s ease, background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .ing-btn:active, .secondary-action-btn:active, .primary-tray-btn:active, .tray-dish-chip:active, .serve-customer-btn:active, .station-tab-btn:active, .is-pressing {
+      transform: scale(0.97);
+    }
+    .asset-loader-bar {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 3px;
+      background: rgba(15, 10, 6, 0.65);
+      pointer-events: none;
+      transition: opacity 0.35s ease;
+    }
+    .asset-loader-bar.done {
+      opacity: 0;
+    }
+    #asset-loader-fill {
+      height: 100%;
+      width: 100%;
+      background: linear-gradient(90deg, #f59e0b, #fde047);
+      transition: width 0.15s ease;
+    }
+    @media (max-width: 420px) {
+      .top-hud {
+        padding: 5px 7px;
+        font-size: 12px;
+      }
+      .hud-btn {
+        padding: 6px 8px;
+        font-size: 11.5px;
+      }
+      .station-tab-btn {
+        font-size: 11px;
+        padding: 5px 2px;
+      }
+      .ing-btn {
+        font-size: 12px;
+        padding: 7px 9px;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+      }
+    }
+    .ing-btn.selected {
+      background: #b45309;
+      border-color: #fef08a;
+      box-shadow: 0 0 0 1px #fef08a inset;
+    }
+    .station-action-row {
+      display: flex;
+      gap: 8px;
+      margin-top: 6px;
+    }
+    .secondary-action-btn {
+      min-height: 44px;
+      min-width: 44px;
+      padding: 8px 12px;
+      border-radius: 10px;
+      border: 1px solid #573620;
+      background: #2b1b12;
+      color: var(--text-muted);
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .primary-tray-btn {
+      flex: 1;
+      min-height: 44px;
+      min-width: 44px;
+      padding: 8px 14px;
+      border-radius: 10px;
+      border: 1px solid #fde68a;
+      background: linear-gradient(180deg, #d97706, #b45309);
+      color: #fffbeb;
+      font-weight: 800;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .primary-tray-btn.disabled {
+      opacity: 0.55;
+      border-color: #633e26;
+      background: #3b2618;
+    }
+    /* Khay Gỗ Phục Vụ Combo dưới cùng */
+    .combo-tray-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      background: linear-gradient(180deg, #2b1a10 0%, #1b1009 100%);
+      border-top: 2px solid #854d27;
+      box-shadow: inset 0 2px 6px rgba(251, 191, 36, 0.14);
+    }
+    #combo-tray-slots {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      flex: 1;
+    }
+    .tray-empty-hint {
+      font-size: 12px;
+      color: #c2b09e;
+    }
+    .tray-dish-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 44px;
+      min-width: 44px;
+      padding: 6px 10px;
+      border-radius: 9px;
+      border: 1px solid #d97706;
+      background: #382214;
+      color: #fef3c7;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .tray-thumb-dot {
+      display: inline-block;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 1.5px solid #fde68a;
+      flex-shrink: 0;
+    }
+    .serve-customer-btn {
+      min-height: 46px;
+      min-width: 44px;
+      padding: 8px 16px;
+      border-radius: 11px;
+      border: 1px solid #86efac;
+      background: #15803d;
+      color: #ffffff;
+      font-weight: 800;
+      font-size: 13.5px;
+      cursor: pointer;
+    }
+    .serve-customer-btn.ready-glow {
+      background: linear-gradient(180deg, #22c55e, #15803d);
+      box-shadow: 0 0 14px rgba(34, 197, 94, 0.55);
+    }
+    /* Cửa sổ Modal Cửa Hàng & Tổng Kết Ca */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(8, 5, 3, 0.82);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+      z-index: 40;
+    }
+    .modal-backdrop.hidden {
+      display: none;
+    }
+    .modal-box {
+      width: 100%;
+      max-width: 640px;
+      max-height: 86dvh;
+      overflow-y: auto;
+      background: #24160e;
+      border: 1px solid #d97706;
+      border-radius: 16px;
+      padding: 16px;
+    }
+    .modal-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+    .shop-card, .memory-card {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 10px;
+      border-radius: 10px;
+      background: #311e13;
+      border: 1px solid #573620;
+      margin-bottom: 8px;
+      font-size: 12.5px;
+    }
+    .memory-card {
+      display: block;
+    }
+    .memory-note {
+      margin-top: 4px;
+      color: var(--amber-soft);
+      font-size: 12px;
+    }
+    .memory-progress-track {
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.12);
+      margin: 5px 0;
+      overflow: hidden;
+    }
+    .memory-progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #f59e0b, #4ade80);
+      border-radius: 999px;
+    }
+    .memory-summary-badge {
+      font-size: 12px;
+      color: var(--amber-soft);
+      margin-bottom: 8px;
+      font-weight: 700;
+    }
+    .shop-card p {
+      margin: 4px 0 0;
+      color: var(--text-muted);
+      font-size: 12px;
+    }
+    .shop-tag {
+      font-size: 10.5px;
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: rgba(245, 158, 11, 0.22);
+      color: var(--amber-soft);
+    }
+    .shop-buy-btn {
+      min-height: 44px;
+      min-width: 112px;
+      padding: 8px 12px;
+      border-radius: 9px;
+      border: 1px solid #fde68a;
+      background: #b45309;
+      color: #fffbeb;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .shift-stats-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+      margin: 12px 0;
+      text-align: left;
+    }
+    .shift-stat-card {
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: #311e13;
+      border: 1px solid #573620;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .shift-stat-card strong {
+      display: block;
+      font-size: 14px;
+      color: var(--amber-soft);
+      margin-top: 2px;
+    }
+    .shop-buy-btn.unaffordable {
+      background: #472a18;
+      border-color: #784829;
+      color: #d6c5b3;
+    }
+    .shop-buy-btn:disabled {
+      opacity: 0.55;
+      border-color: #573620;
+      background: #271810;
+      cursor: default;
+    }
+    .danger-reset-row {
+      margin-top: 14px;
+      padding-top: 10px;
+      border-top: 1px solid #452715;
+      display: flex;
+      justify-content: flex-end;
+    }
+    #toast-banner {
+      position: fixed;
+      bottom: 72px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 8px 16px;
+      border-radius: 999px;
+      background: rgba(20, 12, 8, 0.94);
+      border: 1px solid #f59e0b;
+      color: #fef3c7;
+      font-size: 12.5px;
+      font-weight: 700;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+      z-index: 60;
+      max-width: 92vw;
+      text-align: center;
+    }
+    #toast-banner.visible {
+      opacity: 1;
+    }
+  </style>
+</head>
+<body>
+  <div id="app-shell">
+    <header class="top-hud">
+      <div class="hud-stats">
+        <span class="hud-pill" id="hud-night-clock">🌧️ Đêm 1 • 17:30</span>
+        <span class="hud-pill" id="hud-coins">🪙 60 Xu</span>
+        <span class="hud-pill" id="hud-level">⭐ Cấp 1 (0/45 XP)</span>
+      </div>
+      <div class="hud-actions">
+        <button type="button" class="hud-btn" id="btn-open-shop" aria-label="Mở Cửa Hàng Trang Trí và Sổ Khách (phím S)">🏮 Trang Trí & Sổ Khách</button>
+        <button type="button" class="hud-btn" id="btn-ambience-toggle" aria-label="Bật hoặc tắt tiếng Mưa và nhạc Lo-Fi">🌧️ Mưa & Lo-Fi: Bật</button>
+        <button type="button" class="hud-btn" id="btn-audio-toggle" aria-label="Bật hoặc tắt âm thanh ASMR (phím M)">🔊 ASMR: Bật</button>
+        <button type="button" class="hud-btn" id="btn-sandbox-toggle" aria-label="Bật chế độ thử đủ 4 trạm">🧪 Thử Đủ 4 Trạm (Lv.12)</button>
+      </div>
+    </header>
+
+    <div class="workspace-split">
+      <section class="stage-wrapper" aria-label="Sân khấu quán ăn đêm 2.5D">
+        <canvas id="diorama-canvas" role="img" aria-label="Khung cảnh quán ăn đêm hẻm nhỏ và trạm chế biến hiện tại"></canvas>
+        <div class="order-ticket-overlay" aria-live="polite">
+          <div class="order-header-line">
+            <span id="order-customer-name">Khách ghé quán</span>
+          </div>
+          <div class="order-quote" id="order-customer-quote"></div>
+          <div class="order-items-wrap" id="order-items-list"></div>
+          <div class="patience-bar-track">
+            <div id="order-patience-fill"></div>
+          </div>
+        </div>
+        <div class="asset-loader-bar" id="asset-loader-bar" aria-hidden="true">
+          <div id="asset-loader-fill"></div>
+        </div>
+      </section>
+
+      <div class="kitchen-column">
+        <nav class="station-tabs" id="station-tabs-bar"></nav>
+        <div class="station-hint-bar" id="station-hint-bar" aria-live="polite"></div>
+        <main class="controls-scroll-area" id="station-controls-panel"></main>
+        <footer class="combo-tray-bar">
+          <div id="combo-tray-slots"></div>
+          <button type="button" class="serve-customer-btn" id="btn-serve-order">Giao Khay Cho Khách</button>
+        </footer>
+      </div>
+    </div>
+  </div>
+
+  <div id="shop-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Cửa Hàng Nâng Cấp và Sổ Ký Ức Khách Quen">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3 style="margin:0;color:#fde68a;">🏮 Nâng Cấp Không Gian Quán & Thiết Bị</h3>
+        <button type="button" class="hud-btn" id="btn-close-shop" aria-label="Đóng cửa hàng">Đóng ✕</button>
+      </div>
+      <div id="shop-upgrades-list"></div>
+      <h3 style="margin:14px 0 8px;color:#fde68a;">📖 Sổ Ký Ức Khách Quen Hẻm Nhỏ</h3>
+      <div id="customer-memories-list"></div>
+      <div class="danger-reset-row">
+        <button type="button" class="secondary-action-btn" id="btn-reset-save">🔄 Đặt Lại Tiến Trình Quán</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="shift-summary-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Tổng Kết Ca Đêm">
+    <div class="modal-box" style="text-align:center;">
+      <h3 style="margin-top:0;color:#fde68a;">🌙 Khép Cửa Quán Đêm Mưa</h3>
+      <p id="shift-summary-text" style="line-height:1.5;"></p>
+      <div id="shift-stats-grid" class="shift-stats-grid"></div>
+      <div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:14px;">
+        <button type="button" class="hud-btn" id="btn-double-reward">🎁 Thưởng Nhân Đôi Ca Đêm</button>
+        <button type="button" class="serve-customer-btn" id="btn-next-night">Mở Cửa Ca Đêm Tiếp Theo ➔</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-banner" role="status" aria-live="polite"></div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

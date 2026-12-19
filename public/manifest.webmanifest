@@ -1,0 +1,19 @@
+{
+  "name": "Tiệm Ăn Đêm Hẻm Nhỏ",
+  "short_name": "Tiệm Ăn Đêm",
+  "description": "Game quản lý và chế biến món ăn đêm 2.5D ấm cúng giữa hẻm mưa.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#120d0a",
+  "theme_color": "#d97706",
+  "icons": [
+    {
+      "src": "./assets/environment/decor_lantern_silk.webp",
+      "sizes": "256x256",
+      "type": "image/webp",
+      "purpose": "any"
+    }
+  ]
+}
