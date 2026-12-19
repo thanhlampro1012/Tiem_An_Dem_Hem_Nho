@@ -63,6 +63,9 @@ export class EnvironmentFx3D {
   private readonly tempObj = new THREE.Object3D();
   private readonly targetSkyColor = new THREE.Color(0x0b1222);
   private readonly targetKeyColor = new THREE.Color(0xffe1ad);
+  private readonly targetLanternColor = new THREE.Color(0xf59e0b);
+  private readonly targetNeonRColor = new THREE.Color(0xfb7185);
+  private readonly targetAmbSkyColor = new THREE.Color(0x88b4e8);
 
   private steamCursor = 0;
   private sparkCursor = 0;
@@ -275,7 +278,7 @@ export class EnvironmentFx3D {
     const { dt, timeSec, progress01, save, isStorm, isPaused, panFromX } = args;
     const prog = Math.max(0, Math.min(1, progress01));
 
-    // Chuyển màu bầu trời, sương mù & ánh đèn theo giờ ca đêm (17:30 -> 22:00 -> 02:00)
+    // Chuyển màu bầu trời, sương mù & ánh đèn theo giờ ca đêm + Chủ Đề Quán (bistroTheme)
     if (prog < 0.4) {
       const k = prog / 0.4;
       this.targetSkyColor.setRGB(0.11 - k * 0.065, 0.082 - k * 0.016, 0.185 - k * 0.05);
@@ -288,9 +291,29 @@ export class EnvironmentFx3D {
       this.targetSkyColor.setRGB(0.045 + k * 0.042, 0.066 + k * 0.062, 0.135 + k * 0.085);
       this.targetKeyColor.setRGB(0.95 + k * 0.03, 0.9 + k * 0.04, 0.78 + k * 0.12);
     }
+    if (save.bistroTheme === 'crimson_festival') {
+      this.targetLanternColor.setHex(0xef4444);
+      this.targetNeonRColor.setHex(0xf97316);
+      this.targetAmbSkyColor.setHex(0xd49a7c);
+    } else if (save.bistroTheme === 'indigo_rain') {
+      this.targetSkyColor.multiplyScalar(0.82);
+      this.targetSkyColor.b = Math.min(1, this.targetSkyColor.b + 0.09);
+      this.targetLanternColor.setHex(0x60a5fa);
+      this.targetNeonRColor.setHex(0xa855f7);
+      this.targetAmbSkyColor.setHex(0x7c9ae8);
+    } else {
+      this.targetLanternColor.setHex(0xf59e0b);
+      this.targetNeonRColor.setHex(0xfb7185);
+      this.targetAmbSkyColor.setHex(0x88b4e8);
+    }
     const bgCol = this.scene.background as THREE.Color;
-    bgCol.lerp(this.targetSkyColor, Math.min(1, dt * 1.4));
-    this.lights.keyLight.color.lerp(this.targetKeyColor, Math.min(1, dt * 1.4));
+    const lerpRate = Math.min(1, dt * 1.8);
+    bgCol.lerp(this.targetSkyColor, lerpRate);
+    this.lights.keyLight.color.lerp(this.targetKeyColor, lerpRate);
+    this.lights.lanternLightL.color.lerp(this.targetLanternColor, lerpRate);
+    this.lights.lanternLightR.color.lerp(this.targetLanternColor, lerpRate);
+    this.lights.alleyNeonLightR.color.lerp(this.targetNeonRColor, lerpRate);
+    this.lights.ambientLight.color.lerp(this.targetAmbSkyColor, lerpRate);
     if (this.scene.fog instanceof THREE.FogExp2) {
       this.scene.fog.color.copy(bgCol);
     }

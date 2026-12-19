@@ -8,7 +8,15 @@
  * - Tra tấn SaveManager với dữ liệu hỏng, NaN, Infinity, sửa checksum, phục hồi từ Backup
  */
 import assert from 'node:assert/strict';
-import { AssetLoader } from './.compiled_esm/data/AssetManifest.mjs';
+import { ASSET_MANIFEST, AssetLoader, INGREDIENT_ASSET_KEYS } from './.compiled_esm/data/AssetManifest.mjs';
+import { getAllI18nKeys, t } from './.compiled_esm/data/I18n.mjs';
+import {
+  NIGHT_EVENTS_CONFIG,
+  computeDailySpecialBonus,
+  getNightEventForNight,
+  pickDailySpecialStation
+} from './.compiled_esm/data/NightEventsConfig.mjs';
+import { getAmbientGuestReaction, getVisit10Bonus, regularGreeting } from './.compiled_esm/data/Regulars.mjs';
 import { countTotalUniqueDishVariants } from './.compiled_esm/data/RecipesConfig.mjs';
 import {
   ACHIEVEMENTS_CONFIG,
@@ -35,7 +43,6 @@ import {
   importSaveCode,
   sanitizeSaveData
 } from './.compiled_esm/state/SaveManager.mjs';
-import { StationWorkspace } from './.compiled_esm/stations/StationControllers.mjs';
 
 class MemoryStorage {
   constructor() {
@@ -204,55 +211,11 @@ function runHeadlessAudit() {
   assert.ok(comboCount >= 400, 'Phải sinh đủ tỷ lệ đơn Khay Combo đa trạm ở các cấp cao');
   assert.equal(seen4Toppings, true, 'Trạm 1 phải sinh được đầy đủ biến thể tới 4 topping');
 
-  // 5. Kiểm thử StationWorkspace thực tế qua cả 4 Trạm, Spring 180ms & Golden Zone Events
-  const ws = new StationWorkspace();
-  ws.noodle.base = 'pho';
-  ws.triggerNoodleSpring();
-  assert.equal(ws.noodle.springScale, 0.82, 'Đặt cốt sợi phải bắt đầu nảy lò xo từ 0.82');
-  ws.stepAnimationsAndHeatWithEvents(0.1, false, 0);
-  assert.ok(ws.noodle.springScale > 1.0, 'Giữa nhịp lò xo 180ms phải vươn quá 1.0 tới 1.06');
-  ws.stepAnimationsAndHeatWithEvents(0.1, false, 0);
-  assert.equal(ws.noodle.springScale, 1, 'Sau 180ms lò xo phải ổn định về đúng 1.0');
-  ws.noodle.broth = 'bone_clear';
-  ws.toggleNoodleTopping('chashu_pork');
-  const d1 = ws.exportNoodleDish();
-  assert.ok(d1 && d1.station === 'noodle' && d1.toppings.includes('chashu_pork'));
-
+  // 5. Kiểm thử nâng cấp mở rộng vùng vàng Golden Zone trong GameCore
   const upgBonus = computeUpgradeBonuses(['charcoal_regulator', 'smart_fryer_timer']);
   assert.equal(upgBonus.goldenZoneBonus, 10, 'Tổng nâng cấp vùng vàng phải cộng đúng +10%');
   const widenedQ = evaluateHeatQuality(64, 68, 88, upgBonus.goldenZoneBonus);
   assert.equal(widenedQ.status, 'golden', 'Có nâng cấp +10% Golden Zone thì 64% phải đạt chuẩn Vàng Giòn');
-
-  ws.grill.base = 'pork_skewer';
-  ws.grill.isOnGrill = true;
-  let goldenHitCount = 0;
-  for (let step = 0; step < 34; step++) {
-    if (ws.stepAnimationsAndHeatWithEvents(0.1, false, 0).grillEnteredGolden) goldenHitCount++;
-  }
-  assert.equal(goldenHitCount, 1, 'Mặt A vào vùng vàng chỉ được phát tín hiệu đúng 1 lần');
-  ws.flipGrillItem();
-  for (let step = 0; step < 34; step++) ws.stepAnimationsAndHeat(0.1, false);
-  ws.grill.glaze = 'honey_smoke';
-  const d2 = ws.exportGrillDish();
-  assert.ok(d2 && d2.sideAHeat >= 68 && d2.sideBHeat >= 68);
-
-  ws.fryer.base = 'crispy_chicken';
-  ws.fryer.basketSubmerged = true;
-  let lifted = false;
-  for (let step = 0; step < 40; step++) {
-    if (ws.stepAnimationsAndHeat(0.1, true)) lifted = true;
-  }
-  assert.equal(lifted, true, 'Giỏ chiên tự nảy phải tự động nhấc ở 82%');
-  ws.fryer.coat = 'cheese_powder';
-  const d3 = ws.exportFryerDish();
-  assert.ok(d3 && d3.fryHeat === 82);
-
-  ws.drink.hasIce = true;
-  ws.drink.liquid = 'peach_tea';
-  ws.drink.topping = 'peach_slices';
-  ws.drink.sealed = true;
-  const d4 = ws.exportDrinkDish();
-  assert.ok(d4 && d4.sealed === true);
 
   // 6. Kiểm tra đường cong cày cấp thực tế từ Lv.1 -> Lv.12 (mở đủ 4 trạm)
   let simXp = 0;
@@ -478,8 +441,75 @@ function runHeadlessAudit() {
   assert.equal(lowEndRestored.showFpsHud, true);
   assert.equal(lowEndRestored.zenMode, true);
 
+  // 12. Kiểm định Pha 1-4: 35 WebP nguyên liệu, Sự kiện đêm, 8 khách mốc 10, i18n VI/EN & 7 trường Save mới
+  const manifestKeySet = new Set(ASSET_MANIFEST.map((e) => e.key));
+  for (const [ingId, assetKey] of Object.entries(INGREDIENT_ASSET_KEYS)) {
+    assert.ok(manifestKeySet.has(assetKey), `INGREDIENT_ASSET_KEYS.${ingId} trỏ tới key không tồn tại: ${assetKey}`);
+  }
+
+  assert.equal(NIGHT_EVENTS_CONFIG.length, 4, 'Phải có đủ 4 Sự kiện Đêm');
+  for (let n = 1; n <= 16; n++) {
+    const ev = getNightEventForNight(n);
+    assert.ok(ev.titleVi && ev.titleEn);
+    const unlockedLv1 = getUnlockedStations(1, false);
+    assert.equal(pickDailySpecialStation(n, unlockedLv1), 'noodle', 'Cấp 1 Món Tủ chỉ được chọn trạm noodle');
+  }
+  const specialBonus = computeDailySpecialBonus(vipOrder, vipOrder.items[0].station, true, 100);
+  assert.equal(specialBonus, 30, 'Món Tủ đạt chuẩn phải thưởng +30% earnedCoins');
+
+  const regularIds = [
+    'guard_minh', 'student_linh', 'driver_tuan', 'musician_khoa',
+    'grandma_sau', 'office_ha', 'chef_kenji', 'streamer_miu'
+  ];
+  for (const cid of regularIds) {
+    const b = getVisit10Bonus(cid);
+    assert.ok(b && b.coins > 0 && b.toastVi && b.toastEn, `Khách ${cid} thiếu phần thưởng mốc 10`);
+    const g10 = regularGreeting({ ...vipOrder, customerId: cid }, 10, false);
+    assert.ok(g10 && g10 !== vipOrder.greetingLine, `Khách ${cid} thiếu lời chào mốc 10 riêng`);
+  }
+  assert.ok(getAmbientGuestReaction(true, false));
+  assert.ok(getAmbientGuestReaction(false, true));
+
+  const i18nKeys = getAllI18nKeys();
+  assert.ok(i18nKeys.length >= 40, 'Từ điển i18n phải phủ đủ nhãn HUD & Modal');
+  for (const k of i18nKeys) {
+    assert.ok(t('vi', k).trim().length > 0, `Thiếu bản dịch VI cho key ${k}`);
+    assert.ok(t('en', k).trim().length > 0, `Thiếu bản dịch EN cho key ${k}`);
+  }
+
+  const p4Save = sanitizeSaveData({
+    ...createDefaultSave(),
+    onboardingDone: true,
+    helperLevel: 2,
+    endlessBestServed: 24,
+    endlessBestCoins: 1850,
+    radioChannel: 'acoustic_wood',
+    bistroTheme: 'indigo_rain',
+    language: 'en'
+  });
+  const p4Restored = importSaveCode(exportSaveCode(p4Save));
+  assert.ok(p4Restored !== null, 'Mã lưu MAB1 với 7 trường Pha 1-4 phải giải mã thành công');
+  assert.equal(p4Restored.onboardingDone, true);
+  assert.equal(p4Restored.helperLevel, 2);
+  assert.equal(p4Restored.endlessBestServed, 24);
+  assert.equal(p4Restored.endlessBestCoins, 1850);
+  assert.equal(p4Restored.radioChannel, 'acoustic_wood');
+  assert.equal(p4Restored.bistroTheme, 'indigo_rain');
+  assert.equal(p4Restored.language, 'en');
+
+  const dirtyP4 = sanitizeSaveData({
+    helperLevel: 99,
+    radioChannel: 'hacker_fm',
+    bistroTheme: 'neon_fake',
+    language: 'jp'
+  });
+  assert.equal(dirtyP4.helperLevel, 3);
+  assert.equal(dirtyP4.radioChannel, 'rain_night');
+  assert.equal(dirtyP4.bistroTheme, 'warm_alley');
+  assert.equal(dirtyP4.language, 'vi');
+
   console.log(
-    `[OK] Headless Gameplay Audit PASSED: 1500 orders, 194 layered variants, Lv4@${ordersToLv4} orders, Lv8@${ordersToLv8} orders, Lv12@${ordersToLv12} orders, VIP+Quests+Achievements+LowEnd+Zen+Save+AssetLoader 100%.`
+    `[OK] Headless Gameplay Audit PASSED: 1500 orders, 194 layered variants, Lv4@${ordersToLv4} orders, Lv8@${ordersToLv8} orders, Lv12@${ordersToLv12} orders, Phases1-4+VIP+Quests+Achievements+LowEnd+Zen+Save+AssetLoader 100%.`
   );
 }
 

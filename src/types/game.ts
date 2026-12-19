@@ -100,6 +100,10 @@ export type HeatStatus = 'raw' | 'golden' | 'burnt';
 export type CustomerMood = 'eager' | 'waiting' | 'impatient' | 'happy' | 'disappointed';
 export type NightQuestKind = 'perfect_orders' | 'combo_orders' | 'golden_heat' | 'streak_reach' | 'fast_serve';
 export type PerfPresetId = 'high' | 'balanced' | 'low';
+export type LanguageId = 'vi' | 'en';
+export type RadioChannelId = 'rain_night' | 'old_street' | 'acoustic_wood';
+export type BistroThemeId = 'warm_alley' | 'crimson_festival' | 'indigo_rain';
+export type NightEventId = 'cozy_regular' | 'rainstorm_special' | 'weekend_crowd' | 'lantern_festival';
 
 export interface NightQuest {
   id: string;
@@ -197,5 +201,12 @@ export interface SaveDataV1 {
   weatherFx: boolean;
   showFpsHud: boolean;
   zenMode: boolean;
+  onboardingDone: boolean;
+  helperLevel: number;
+  endlessBestServed: number;
+  endlessBestCoins: number;
+  radioChannel: RadioChannelId;
+  bistroTheme: BistroThemeId;
+  language: LanguageId;
   checksum: number;
 }

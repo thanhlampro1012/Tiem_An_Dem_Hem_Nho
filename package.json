@@ -13,12 +13,12 @@
     "cap:sync": "npm run build && npx cap sync"
   },
   "devDependencies": {
+    "@capacitor/cli": "^6.1.2",
     "@types/three": "^0.187.0",
     "typescript": "^5.6.3",
     "vite": "^5.4.10"
   },
   "dependencies": {
-    "@capacitor/cli": "^6.1.2",
     "@capacitor/core": "^6.1.2",
     "@capacitor/haptics": "^6.0.1",
     "@capacitor/status-bar": "^6.0.1",

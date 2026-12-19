@@ -57,6 +57,27 @@ export class PlatformBridge {
     return 'web';
   }
 
+  public isPortalEnvironment(): boolean {
+    const env = this.getEnvironment();
+    return env === 'poki' || env === 'crazygames';
+  }
+
+  public shouldAllowExternalLinks(): boolean {
+    return !this.isPortalEnvironment();
+  }
+
+  public bindFocusLifecycle(onBlur: () => void, onFocus: () => void): () => void {
+    if (typeof window === 'undefined') return () => {};
+    const handleBlur = (): void => onBlur();
+    const handleFocus = (): void => onFocus();
+    window.addEventListener('blur', handleBlur);
+    window.addEventListener('focus', handleFocus);
+    return () => {
+      window.removeEventListener('blur', handleBlur);
+      window.removeEventListener('focus', handleFocus);
+    };
+  }
+
   public async init(): Promise<void> {
     if (typeof window === 'undefined') return;
     if (window.PokiSDK) {

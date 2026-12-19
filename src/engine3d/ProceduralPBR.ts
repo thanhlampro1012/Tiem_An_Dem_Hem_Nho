@@ -10,11 +10,18 @@ function mulberry32(seed: number): () => number {
   };
 }
 
+let activeTexScale = 1;
+let activeAnisotropy = 4;
+
 function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D | null] {
   const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  return [c, c.getContext('2d')];
+  c.width = Math.max(32, Math.round(w * activeTexScale));
+  c.height = Math.max(32, Math.round(h * activeTexScale));
+  const ctx = c.getContext('2d');
+  if (ctx && activeTexScale !== 1) {
+    ctx.scale(activeTexScale, activeTexScale);
+  }
+  return [c, ctx];
 }
 
 function finalizeTexture(
@@ -27,7 +34,7 @@ function finalizeTexture(
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
-  tex.anisotropy = 4;
+  tex.anisotropy = activeAnisotropy;
   tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   tex.needsUpdate = true;
   return tex;
@@ -942,7 +949,18 @@ function markShared<T extends THREE.Material>(mat: T): T {
   return mat;
 }
 
-export function createBistroPBRBundle(): BistroPBRBundle {
+export function createBistroPBRBundle(lowQuality = false): BistroPBRBundle {
+  activeTexScale = lowQuality ? 0.5 : 1;
+  activeAnisotropy = lowQuality ? 1 : 4;
+  try {
+    return buildBistroPBRBundle();
+  } finally {
+    activeTexScale = 1;
+    activeAnisotropy = 4;
+  }
+}
+
+function buildBistroPBRBundle(): BistroPBRBundle {
   const disposables: (THREE.Texture | THREE.Material)[] = [];
   const trackSet = (s: PBRTextureSet): PBRTextureSet => {
     disposables.push(s.map, s.bumpMap, s.roughnessMap);

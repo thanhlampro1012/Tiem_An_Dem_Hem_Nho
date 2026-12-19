@@ -1,3 +1,4 @@
+import { INGREDIENT_ASSET_KEYS, createAssetThumbImg } from '../data/AssetManifest.ts';
 import {
   DRINK_LIQUIDS, DRINK_TOPPINGS, FRYER_BASES, FRYER_COATS, GRILL_BASES, GRILL_GLAZES,
   NOODLE_BASES, NOODLE_BROTHS, NOODLE_TOPPINGS
@@ -55,7 +56,11 @@ export function openRecipePicker(
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `recipe-chip-btn${opt.id === value ? ' active' : ''}`;
-      if (opt.color) {
+      const assetKey = INGREDIENT_ASSET_KEYS[opt.id];
+      const thumb = assetKey ? createAssetThumbImg(assetKey, opt.name, 'recipe-chip-thumb') : null;
+      if (thumb) {
+        btn.appendChild(thumb);
+      } else if (opt.color) {
         const dot = document.createElement('span');
         dot.className = 'recipe-chip-dot';
         dot.style.background = opt.color;
@@ -74,16 +79,21 @@ export function openRecipePicker(
     });
   }
 
-  function toggleChip(row: HTMLDivElement, title: string, enabled: boolean, change: (checked: boolean) => void): void {
+  function toggleChip(row: HTMLDivElement, ingredientId: string, title: string, enabled: boolean, change: (checked: boolean) => void): void {
     let active = enabled;
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = `recipe-chip-btn${active ? ' active' : ''}`;
-    btn.textContent = active ? `✓ ${title}` : title;
+    const assetKey = INGREDIENT_ASSET_KEYS[ingredientId];
+    const thumb = assetKey ? createAssetThumbImg(assetKey, title, 'recipe-chip-thumb') : null;
+    const labelSpan = document.createElement('span');
+    labelSpan.textContent = active ? `✓ ${title}` : title;
+    if (thumb) btn.appendChild(thumb);
+    btn.appendChild(labelSpan);
     btn.addEventListener('click', () => {
       active = !active;
       btn.classList.toggle('active', active);
-      btn.textContent = active ? `✓ ${title}` : title;
+      labelSpan.textContent = active ? `✓ ${title}` : title;
       change(active);
     });
     row.appendChild(btn);
@@ -103,7 +113,7 @@ export function openRecipePicker(
         singleChips('Nước dùng', NOODLE_BROTHS, dish.broth, (v) => (dish.broth = v));
         const tRow = appendGroupLabel('Topping (chạm để bật / tắt)');
         for (const { id, name } of NOODLE_TOPPINGS) {
-          toggleChip(tRow, name, dish.toppings.includes(id), (on) => {
+          toggleChip(tRow, id, name, dish.toppings.includes(id), (on) => {
             dish.toppings = on ? [...dish.toppings, id] : dish.toppings.filter((t) => t !== id);
           });
         }
@@ -113,7 +123,7 @@ export function openRecipePicker(
         singleChips('Món nướng', GRILL_BASES, dish.base, (v) => (dish.base = v));
         singleChips('Sốt quét', GRILL_GLAZES, dish.glaze, (v) => (dish.glaze = v));
         const sRow = appendGroupLabel('Hoàn thiện');
-        toggleChip(sRow, 'Rắc mè rang', dish.sesame, (v) => (dish.sesame = v));
+        toggleChip(sRow, 'sesame', 'Rắc mè rang', dish.sesame, (v) => (dish.sesame = v));
         break;
       }
       case 'fryer':
@@ -129,7 +139,7 @@ export function openRecipePicker(
           (v) => (dish.topping = v === 'none' ? null : v)
         );
         const iRow = appendGroupLabel('Nhiệt độ');
-        toggleChip(iRow, 'Thêm đá viên', dish.hasIce, (v) => (dish.hasIce = v));
+        toggleChip(iRow, 'ice', 'Thêm đá viên', dish.hasIce, (v) => (dish.hasIce = v));
         break;
       }
     }

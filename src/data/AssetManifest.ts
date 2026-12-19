@@ -76,6 +76,84 @@ export const ASSET_MANIFEST: readonly AssetEntry[] = [
   { key: 'drink_sealed_lid', relativePath: 'assets/ingredients/drink_sealed_lid.webp', category: 'ingredients', width: 220, height: 110, tintHex: '#f8fafc' }
 ];
 
+export const INGREDIENT_ASSET_KEYS: Record<string, string> = {
+  // Noodle
+  bowl: 'noodle_bowl_ceramic',
+  ramen: 'noodle_base_ramen',
+  pho: 'noodle_base_pho',
+  glass: 'noodle_base_glass',
+  bone_clear: 'broth_bone_clear',
+  spicy_red: 'broth_spicy_red',
+  miso_cream: 'broth_miso_cream',
+  chashu_pork: 'top_chashu_pork',
+  soft_egg: 'top_soft_egg',
+  red_shrimp: 'top_red_shrimp',
+  scallion_herbs: 'top_scallion_herbs',
+  // Grill
+  grate: 'grill_grate_charcoal',
+  pork_skewer: 'grill_pork_skewer',
+  beef_mushroom: 'grill_beef_mushroom',
+  garlic_bread: 'grill_garlic_bread',
+  honey_smoke: 'glaze_honey_smoke',
+  spicy_gochu: 'glaze_spicy_gochu',
+  garlic_herb: 'glaze_garlic_herb',
+  sesame: 'top_toasted_sesame',
+  // Fryer
+  vat: 'fryer_oil_vat',
+  crispy_chicken: 'fry_crispy_chicken',
+  golden_gyoza: 'fry_golden_gyoza',
+  potato_wedges: 'fry_potato_wedges',
+  sweet_chili: 'coat_sweet_chili',
+  cheese_powder: 'coat_cheese_powder',
+  garlic_chili_salt: 'coat_garlic_chili_salt',
+  // Drink
+  cup: 'drink_clear_cup',
+  ice: 'drink_ice_cubes',
+  peach_tea: 'liquid_peach_tea',
+  brown_sugar_milk: 'liquid_brown_sugar_milk',
+  berry_mint_soda: 'liquid_berry_mint_soda',
+  kumquat_honey: 'liquid_kumquat_honey',
+  peach_slices: 'dtop_peach_slices',
+  boba_pearls: 'dtop_boba_pearls',
+  coconut_jelly: 'drink_ice_cubes',
+  lid: 'drink_sealed_lid'
+};
+
+export function getAssetEntry(key: string): AssetEntry | undefined {
+  return ASSET_MANIFEST.find((entry) => entry.key === key);
+}
+
+/**
+ * Tạo thẻ <img> thumbnail .webp cho UI Cửa Hàng & Sổ Ký Ức, có fallback sang ./public/ và tự ẩn nếu offline file://.
+ */
+export function createAssetThumbImg(
+  assetKey: string,
+  alt: string,
+  className: string
+): HTMLImageElement | null {
+  if (typeof document === 'undefined') return null;
+  const entry = getAssetEntry(assetKey);
+  if (!entry) return null;
+
+  const img = document.createElement('img');
+  img.className = className;
+  img.alt = alt;
+  img.loading = 'lazy';
+  img.decoding = 'async';
+
+  let retriedPublicPrefix = false;
+  img.addEventListener('error', () => {
+    if (!retriedPublicPrefix) {
+      retriedPublicPrefix = true;
+      img.src = `./public/${entry.relativePath}`;
+      return;
+    }
+    img.style.display = 'none';
+  });
+  img.src = `./${entry.relativePath}`;
+  return img;
+}
+
 export interface AssetLoadStatus {
   total: number;
   settled: number;

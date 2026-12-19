@@ -1,5 +1,5 @@
-/* Offline-first PWA Service Worker for Tiệm Ăn Đêm Hẻm Nhỏ 3D (v9: First-Person A-B-C Edition) */
-const CACHE_NAME = 'midnight-alley-bistro-v9';
+/* Offline-first PWA Service Worker for Tiệm Ăn Đêm Hẻm Nhỏ 3D (v11: Phases 1-4 Complete) */
+const CACHE_NAME = 'midnight-alley-bistro-v11';
 const CORE_ASSETS = ['./', './index.html', './manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {

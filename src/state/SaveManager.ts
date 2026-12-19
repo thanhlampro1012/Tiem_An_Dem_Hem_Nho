@@ -3,7 +3,13 @@ import {
   DECOR_UPGRADES_CONFIG,
   USE_CUSTOM_WEBP_SPRITES
 } from '../data/DecorUpgradesConfig.ts';
-import type { PerfPresetId, SaveDataV1 } from '../types/game.ts';
+import type {
+  BistroThemeId,
+  LanguageId,
+  PerfPresetId,
+  RadioChannelId,
+  SaveDataV1
+} from '../types/game.ts';
 import { ACHIEVEMENTS_CONFIG, computeLevelFromXp } from './GameCore.ts';
 
 export const SAVE_STORAGE_KEY = 'tiem_an_dem_save_v1';
@@ -68,7 +74,14 @@ export function createDefaultSave(): SaveDataV1 {
     shadows3d: true,
     weatherFx: true,
     showFpsHud: false,
-    zenMode: false
+    zenMode: false,
+    onboardingDone: false,
+    helperLevel: 0,
+    endlessBestServed: 0,
+    endlessBestCoins: 0,
+    radioChannel: 'rain_night',
+    bistroTheme: 'warm_alley',
+    language: 'vi'
   };
   return {
     ...base,
@@ -167,6 +180,23 @@ export function sanitizeSaveData(raw: unknown): SaveDataV1 {
   const weatherFx = typeof obj['weatherFx'] === 'boolean' ? obj['weatherFx'] : true;
   const showFpsHud = typeof obj['showFpsHud'] === 'boolean' ? obj['showFpsHud'] : false;
   const zenMode = typeof obj['zenMode'] === 'boolean' ? obj['zenMode'] : false;
+  const onboardingDone =
+    typeof obj['onboardingDone'] === 'boolean' ? obj['onboardingDone'] : totalServed >= 1;
+  const helperLevel = sanitizeInt(obj['helperLevel'], 0, 0, 3);
+  const endlessBestServed = sanitizeInt(obj['endlessBestServed'], 0, 0, 999_999);
+  const endlessBestCoins = sanitizeInt(obj['endlessBestCoins'], 0, 0, 9_999_999);
+  const rawRadio = obj['radioChannel'];
+  const radioChannel: RadioChannelId =
+    rawRadio === 'rain_night' || rawRadio === 'old_street' || rawRadio === 'acoustic_wood'
+      ? rawRadio
+      : 'rain_night';
+  const rawTheme = obj['bistroTheme'];
+  const bistroTheme: BistroThemeId =
+    rawTheme === 'warm_alley' || rawTheme === 'crimson_festival' || rawTheme === 'indigo_rain'
+      ? rawTheme
+      : 'warm_alley';
+  const rawLang = obj['language'];
+  const language: LanguageId = rawLang === 'en' ? 'en' : 'vi';
 
   const cleanBase: Omit<SaveDataV1, 'checksum'> = {
     version: 1,
@@ -195,7 +225,14 @@ export function sanitizeSaveData(raw: unknown): SaveDataV1 {
     shadows3d,
     weatherFx,
     showFpsHud,
-    zenMode
+    zenMode,
+    onboardingDone,
+    helperLevel,
+    endlessBestServed,
+    endlessBestCoins,
+    radioChannel,
+    bistroTheme,
+    language
   };
 
   return {

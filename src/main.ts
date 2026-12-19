@@ -1,11 +1,19 @@
+import './styles/app.css';
 import { openRecipePicker } from './stations/RecipePicker.ts';
 import { ProceduralAsmrAudio } from './audio/ProceduralAsmrAudio.ts';
 import { CUSTOMERS_STORY_CONFIG } from './data/CustomersStoryConfig.ts';
 import {
-  DECOR_UPGRADES_CONFIG,
   DEV_SANDBOX_ENABLED,
-  DEV_SANDBOX_TOGGLE_VISIBLE
+  DEV_SANDBOX_TOGGLE_VISIBLE,
+  SANDBOX_REWARD_UNLOCK_LEVEL
 } from './data/DecorUpgradesConfig.ts';
+import { applyStaticDomLanguage, t } from './data/I18n.ts';
+import {
+  computeDailySpecialBonus,
+  getNightEventForNight,
+  pickDailySpecialStation
+} from './data/NightEventsConfig.ts';
+import { renderShiftSummaryStats, renderShopModalContent } from './ui/ShopAndModalsUI.ts';
 import { STATIONS_META } from './data/RecipesConfig.ts';
 import { Bistro3DGame } from './engine3d/Bistro3DGame.ts';
 import type {
@@ -18,7 +26,6 @@ import type {
 } from './engine3d/Bistro3DGame.ts';
 import { PlatformBridge } from './platform/PlatformBridge.ts';
 import {
-  ACHIEVEMENTS_CONFIG,
   advanceNightQuests,
   computeLevelFromXp,
   evaluateNewAchievements,
@@ -32,11 +39,16 @@ import {
   SaveManager
 } from './state/SaveManager.ts';
 import type {
+  BistroThemeId,
   NightQuest,
   PerfPresetId,
+  RadioChannelId,
   SaveDataV1,
   StationId
 } from './types/game.ts';
+
+const RADIO_CHANNELS: readonly RadioChannelId[] = ['rain_night', 'old_street', 'acoustic_wood'];
+const BISTRO_THEMES: readonly BistroThemeId[] = ['warm_alley', 'crimson_festival', 'indigo_rain'];
 
 const ORDERS_PER_NIGHT_SHIFT = 8;
 const DPR_STEPS: readonly number[] = [2, 1.5, 1, 0.75];
@@ -81,16 +93,22 @@ export class MidnightAlley3DApp {
   private rewardClaimedThisShift = false;
   private rewardRequestPending = false;
   private resetConfirmArmed = false;
-  private streetViewMode = false;
+  private streetViewMode = true;
   private photoMode = false;
   private counterModeActive = false;
   private toastTimeoutId: number | null = null;
   private whisperTimeoutId: number | null = null;
   private activePressedButton: HTMLElement | null = null;
+  private onboardingStep = 0;
+  private endlessMode = false;
+  private endlessServedInRun = 0;
+  private endlessCoinsInRun = 0;
+  private cleanupFocusLifecycle: (() => void) | null = null;
 
   constructor() {
     this.save = this.saveManager.load();
-    if (!DEV_SANDBOX_ENABLED && this.save.sandboxUnlockAll) {
+    const allowSandbox = DEV_SANDBOX_ENABLED || this.save.level >= SANDBOX_REWARD_UNLOCK_LEVEL;
+    if (!allowSandbox && this.save.sandboxUnlockAll) {
       this.save.sandboxUnlockAll = false;
       this.save = this.saveManager.save(this.save);
     }
@@ -101,17 +119,32 @@ export class MidnightAlley3DApp {
       this.save.sfxVolume,
       this.save.ambienceVolume
     );
+    this.audio.setRadioChannel(this.save.radioChannel);
 
     this.applyDomLowEndMode();
+    applyStaticDomLanguage(this.save.language);
+    if (typeof document !== 'undefined' && document.body?.classList) {
+      if (this.streetViewMode) document.body.classList.add('overview-mode');
+      else document.body.classList.remove('overview-mode');
+    }
+    const initCamBtn = document.getElementById('btn-toggle-cam-view');
+    if (initCamBtn) {
+      initCamBtn.textContent = t(this.save.language, this.streetViewMode ? 'hud_first_person' : 'hud_overview');
+    }
     this.init3DViewport();
     this.bindGlobalEvents();
     this.bindTouchJoystick();
+    this.cleanupFocusLifecycle = this.platform.bindFocusLifecycle(
+      () => this.audio.suspendForBackground(),
+      () => this.audio.resumeFromBackground()
+    );
 
     void this.platform.init();
     this.refreshNightQuests();
     this.renderQuickStationButtons();
     this.renderHeldDishesBar([], this.bistro3d?.getMaxCarry() ?? 2);
     this.syncSettingsControls();
+    this.updateOnboardingPill();
     this.updateTopHud();
 
     this.platform.gameplayStart();
@@ -127,12 +160,25 @@ export class MidnightAlley3DApp {
         getSave: () => this.save,
         isPaused: () => Boolean(this.recipePicker?.open) || this.shopModalOpen || this.shiftModalOpen || this.guideModalOpen,
         isRainstormRush: () => this.isRainstormRush(),
+        isEndlessMode: () => this.endlessMode,
         getOrdersCompletedInShift: () => this.ordersCompletedInShift,
         getOrdersPerShift: () => ORDERS_PER_NIGHT_SHIFT,
         onOrderOutcome: (evt) => this.handleOrderOutcome(evt),
+        onDishServedToTable: () => {
+          if (!this.save.onboardingDone && this.onboardingStep < 2) {
+            this.onboardingStep = 2;
+            this.updateOnboardingPill();
+          }
+        },
         onWalkOut: (customerId) => this.handleCustomerWalkOut(customerId),
         onToast: (msg) => this.showToast(msg),
-        onHeldChanged: (held, maxCarry) => this.renderHeldDishesBar(held, maxCarry),
+        onHeldChanged: (held, maxCarry) => {
+          this.renderHeldDishesBar(held, maxCarry);
+          if (!this.save.onboardingDone && held.length > 0 && this.onboardingStep === 0) {
+            this.onboardingStep = 1;
+            this.updateOnboardingPill();
+          }
+        },
         onFirstInteract: () => this.markUserInteracted(),
         onCustomerWhisper: (speaker, _role, line) => this.showCustomerWhisper(speaker, line),
         onActionPromptChanged: (prompt) => this.renderActionPrompt(prompt),
@@ -337,6 +383,12 @@ export class MidnightAlley3DApp {
         this.handleToggleCameraView();
       }
       if (keyLower === 'c') {
+        if (this.streetViewMode) {
+          this.streetViewMode = false;
+          document.body?.classList.remove('overview-mode');
+          const camBtn = document.getElementById('btn-toggle-cam-view');
+          if (camBtn) camBtn.textContent = t(this.save.language, 'hud_overview');
+        }
         this.bistro3d?.togglePointerLock();
       }
       if (keyLower === 'g') {
@@ -362,6 +414,12 @@ export class MidnightAlley3DApp {
     });
 
     document.getElementById('btn-lock-mouse')?.addEventListener('click', () => {
+      if (this.streetViewMode) {
+        this.streetViewMode = false;
+        document.body?.classList.remove('overview-mode');
+        const camBtn = document.getElementById('btn-toggle-cam-view');
+        if (camBtn) camBtn.textContent = t(this.save.language, 'hud_overview');
+      }
       this.bistro3d?.togglePointerLock();
     });
     document.getElementById('btn-toggle-cam-view')?.addEventListener('click', () => {
@@ -379,14 +437,14 @@ export class MidnightAlley3DApp {
     });
 
     document.getElementById('btn-reset-cam')?.addEventListener('click', () => {
-      this.streetViewMode = false;
+      this.streetViewMode = true;
       this.bistro3d?.resetCameraAngle();
       if (typeof document !== 'undefined' && document.body?.classList) {
-        document.body.classList.remove('overview-mode');
+        document.body.classList.add('overview-mode');
       }
       const camBtn = document.getElementById('btn-toggle-cam-view');
-      if (camBtn) camBtn.textContent = 'Toàn Cảnh';
-      this.showToast('Đã đặt lại góc nhìn.');
+      if (camBtn) camBtn.textContent = t(this.save.language, 'hud_first_person');
+      this.showToast('Đã đặt lại góc nhìn Toàn Cảnh.');
     });
 
     const btnSandbox = document.getElementById('btn-sandbox-toggle');
@@ -492,6 +550,68 @@ export class MidnightAlley3DApp {
           : 'Đã tắt Chế độ Thư Giãn — quay lại nhịp quán tiêu chuẩn.'
       );
     });
+    document.getElementById('btn-cycle-radio')?.addEventListener('click', () => {
+      const idx = RADIO_CHANNELS.indexOf(this.save.radioChannel);
+      this.save.radioChannel = RADIO_CHANNELS[(idx + 1) % RADIO_CHANNELS.length] ?? 'rain_night';
+      this.audio.setRadioChannel(this.save.radioChannel);
+      this.save = this.saveManager.save(this.save);
+      this.syncSettingsControls();
+      this.showToast(t(this.save.language, `radio_${this.save.radioChannel}`));
+    });
+    document.getElementById('btn-cycle-theme')?.addEventListener('click', () => {
+      const idx = BISTRO_THEMES.indexOf(this.save.bistroTheme);
+      this.save.bistroTheme = BISTRO_THEMES[(idx + 1) % BISTRO_THEMES.length] ?? 'warm_alley';
+      this.save = this.saveManager.save(this.save);
+      this.syncSettingsControls();
+      this.showToast(t(this.save.language, `theme_${this.save.bistroTheme}`));
+    });
+    document.getElementById('btn-toggle-lang')?.addEventListener('click', () => {
+      this.save.language = this.save.language === 'vi' ? 'en' : 'vi';
+      this.save = this.saveManager.save(this.save);
+      applyStaticDomLanguage(this.save.language);
+      const camBtn = document.getElementById('btn-toggle-cam-view');
+      if (camBtn) {
+        camBtn.textContent = t(this.save.language, this.streetViewMode ? 'hud_first_person' : 'hud_overview');
+      }
+      this.syncSettingsControls();
+      this.updateOnboardingPill();
+      this.updateTopHud();
+      if (this.shopModalOpen) this.openShopModal();
+    });
+    document.getElementById('btn-toggle-endless')?.addEventListener('click', () => {
+      const unlocked =
+        this.save.level >= 12 || this.save.nightNumber >= 8 || this.save.sandboxUnlockAll;
+      if (!this.endlessMode && !unlocked) {
+        this.showToast('Mở Thâu Đêm Vô Tận ở Cấp 12, Đêm 8 hoặc khi bật Thử 4 Trạm.');
+        return;
+      }
+      this.endlessMode = !this.endlessMode;
+      this.endlessServedInRun = 0;
+      this.endlessCoinsInRun = 0;
+      this.ordersCompletedInShift = 0;
+      this.coinsEarnedInShift = 0;
+      this.servedPassInShift = 0;
+      this.perfectInShift = 0;
+      this.tipsInShift = 0;
+      this.comboBonusInShift = 0;
+      this.bistro3d?.resetForNewShift();
+      this.syncSettingsControls();
+      this.updateTopHud();
+      this.showToast(
+        this.endlessMode
+          ? 'Đã bật Thâu Đêm Vô Tận — đón khách không ngừng nghỉ!'
+          : 'Đã quay lại ca đêm tiêu chuẩn (8 lượt khách).'
+      );
+    });
+    document.getElementById('btn-end-endless')?.addEventListener('click', () => {
+      if (!this.endlessMode) return;
+      this.finishEndlessRun();
+    });
+    document.getElementById('btn-dismiss-onboarding')?.addEventListener('click', () => {
+      this.save.onboardingDone = true;
+      this.save = this.saveManager.save(this.save);
+      this.updateOnboardingPill();
+    });
 
     const sliderSfx = document.getElementById('slider-sfx-vol') as HTMLInputElement | null;
     sliderSfx?.addEventListener('input', () => {
@@ -561,7 +681,7 @@ export class MidnightAlley3DApp {
     }
     const camBtn = document.getElementById('btn-toggle-cam-view');
     if (camBtn) {
-      camBtn.textContent = this.streetViewMode ? 'Nhập Vai' : 'Toàn Cảnh';
+      camBtn.textContent = t(this.save.language, this.streetViewMode ? 'hud_first_person' : 'hud_overview');
     }
     this.showToast(
       this.streetViewMode
@@ -606,13 +726,57 @@ export class MidnightAlley3DApp {
   }
 
   private isRainstormRush(): boolean {
+    const nightEvent = getNightEventForNight(this.save.nightNumber);
+    if (nightEvent.rainBias) return true;
     return this.ordersCompletedInShift >= 2 && this.ordersCompletedInShift <= 4;
+  }
+
+  private getCurrentSpecialStation(): StationId {
+    const unlocked = getUnlockedStations(this.save.level, this.save.sandboxUnlockAll);
+    return pickDailySpecialStation(this.save.nightNumber, unlocked);
+  }
+
+  private updateOnboardingPill(): void {
+    const pill = document.getElementById('onboarding-guide-pill');
+    const txt = document.getElementById('onboarding-step-text');
+    if (!pill || !txt) return;
+    if (this.save.onboardingDone) {
+      pill.classList.add('hidden');
+      return;
+    }
+    pill.classList.remove('hidden');
+    const key =
+      this.onboardingStep === 0
+        ? 'onboard_step_1'
+        : this.onboardingStep === 1
+          ? 'onboard_step_2'
+          : 'onboard_step_3';
+    txt.textContent = t(this.save.language, key);
+  }
+
+  private finishEndlessRun(): void {
+    this.endlessMode = false;
+    if (this.endlessServedInRun > this.save.endlessBestServed) {
+      this.save.endlessBestServed = this.endlessServedInRun;
+    }
+    if (this.endlessCoinsInRun > this.save.endlessBestCoins) {
+      this.save.endlessBestCoins = this.endlessCoinsInRun;
+    }
+    this.save = this.saveManager.save(this.save);
+    this.syncSettingsControls();
+    this.openEndOfNightModal();
   }
 
   private handleOrderOutcome(evt: TableOutcomeEvent): void {
     const order = evt.order;
     const prevVisits = this.save.customerVisits[order.customerId] ?? 0;
+    const nightEvent = getNightEventForNight(this.save.nightNumber);
+    const specialStation = this.getCurrentSpecialStation();
     const regularTipBonus = prevVisits >= 3 ? Math.round(evt.tipCoins * 0.15) : 0;
+    const eventTipBonus = evt.isPass && nightEvent.tipBonusPct > 0
+      ? Math.round(evt.tipCoins * (nightEvent.tipBonusPct / 100))
+      : 0;
+    const dailySpecialBonus = computeDailySpecialBonus(order, specialStation, evt.isPass, evt.earnedCoins);
     const rainBonus = evt.isPass && this.isRainstormRush() ? Math.round(evt.earnedCoins * 0.15) : 0;
     const custProfile = CUSTOMERS_STORY_CONFIG.find((c) => c.id === order.customerId);
     const favorites = custProfile?.favoriteDishLabel.split('•').map((s) => s.trim()) ?? [];
@@ -627,10 +791,10 @@ export class MidnightAlley3DApp {
     const streakPct = this.save.currentStreak >= 2 ? Math.min(15, (this.save.currentStreak - 1) * 3) : 0;
     const streakBonus = streakPct > 0 ? Math.round(evt.earnedCoins * (streakPct / 100)) : 0;
 
-    const totalTips = evt.tipCoins + regularTipBonus + streakBonus;
-    const totalSpecialBonus = evt.comboBonusCoins + evt.vipBonusCoins + rainBonus + favBonus;
+    const totalTips = evt.tipCoins + regularTipBonus + streakBonus + eventTipBonus;
+    const totalSpecialBonus = evt.comboBonusCoins + evt.vipBonusCoins + rainBonus + favBonus + dailySpecialBonus;
     let totalEarned = evt.earnedCoins + totalTips + totalSpecialBonus;
-    let totalXp = evt.earnedXp;
+    let totalXp = evt.earnedXp + Math.round(evt.earnedXp * (nightEvent.xpBonusPct / 100));
 
     const finishedQuests = advanceNightQuests(this.nightQuests, {
       isPass: evt.isPass,
@@ -671,6 +835,20 @@ export class MidnightAlley3DApp {
     this.tipsInShift += totalTips;
     this.comboBonusInShift += totalSpecialBonus;
     this.ordersCompletedInShift += 1;
+    if (this.endlessMode) {
+      this.endlessServedInRun += 1;
+      this.endlessCoinsInRun += totalEarned;
+      if (this.endlessServedInRun > this.save.endlessBestServed) {
+        this.save.endlessBestServed = this.endlessServedInRun;
+      }
+      if (this.endlessCoinsInRun > this.save.endlessBestCoins) {
+        this.save.endlessBestCoins = this.endlessCoinsInRun;
+      }
+    }
+    if (!this.save.onboardingDone) {
+      this.save.onboardingDone = true;
+      this.updateOnboardingPill();
+    }
 
     this.save = this.saveManager.save(this.save);
     const coinPan = Math.max(-0.82, Math.min(0.82, evt.worldX / 8.2));
@@ -688,7 +866,7 @@ export class MidnightAlley3DApp {
     this.checkAndClaimAchievements(true);
     this.updateTopHud();
 
-    if (this.ordersCompletedInShift >= ORDERS_PER_NIGHT_SHIFT) {
+    if (!this.endlessMode && this.ordersCompletedInShift >= ORDERS_PER_NIGHT_SHIFT) {
       this.openEndOfNightModal();
     }
   }
@@ -699,7 +877,7 @@ export class MidnightAlley3DApp {
     this.save = this.saveManager.save(this.save);
     this.updateTopHud();
     this.showToast('Khách đợi lâu nên rời quán. Bạn có thể bật Thư Giãn (Zen) trong Cài đặt.');
-    if (this.ordersCompletedInShift >= ORDERS_PER_NIGHT_SHIFT) {
+    if (!this.endlessMode && this.ordersCompletedInShift >= ORDERS_PER_NIGHT_SHIFT) {
       this.openEndOfNightModal();
     }
   }
@@ -826,6 +1004,24 @@ export class MidnightAlley3DApp {
 
     const btnZen = document.getElementById('btn-toggle-zen');
     if (btnZen) btnZen.textContent = this.save.zenMode ? 'Thư Giãn (Zen): Bật' : 'Thư Giãn (Zen): Tắt';
+
+    const btnRadio = document.getElementById('btn-cycle-radio');
+    if (btnRadio) btnRadio.textContent = t(this.save.language, `radio_${this.save.radioChannel}`);
+
+    const btnTheme = document.getElementById('btn-cycle-theme');
+    if (btnTheme) btnTheme.textContent = t(this.save.language, `theme_${this.save.bistroTheme}`);
+
+    const btnLang = document.getElementById('btn-toggle-lang');
+    if (btnLang) btnLang.textContent = t(this.save.language, 'lang_label');
+
+    const btnEndless = document.getElementById('btn-toggle-endless');
+    if (btnEndless) btnEndless.textContent = t(this.save.language, this.endlessMode ? 'endless_on' : 'endless_off');
+
+    const btnEndEndless = document.getElementById('btn-end-endless');
+    if (btnEndEndless) {
+      if (this.endlessMode) btnEndEndless.classList.remove('hidden');
+      else btnEndEndless.classList.add('hidden');
+    }
 
     const sliderSfx = document.getElementById('slider-sfx-vol') as HTMLInputElement | null;
     const valSfx = document.getElementById('val-sfx-vol');
@@ -966,151 +1162,40 @@ export class MidnightAlley3DApp {
     const prevScrollTop = modalBox ? modalBox.scrollTop : 0;
 
     modal.classList.remove('hidden');
-    list.innerHTML = '';
-
-    for (const upg of DECOR_UPGRADES_CONFIG) {
-      const owned = this.save.ownedUpgrades.includes(upg.id);
-      const unlocked = this.save.level >= upg.unlockLevel || this.save.sandboxUnlockAll;
-      const card = document.createElement('div');
-      card.className = 'shop-card';
-
-      const info = document.createElement('div');
-      const titleEl = document.createElement('strong');
-      titleEl.textContent = upg.name;
-      const tagEl = document.createElement('span');
-      tagEl.className = 'shop-tag';
-      tagEl.textContent = upg.category === 'decor' ? 'Decor 3D' : 'Thiết bị bếp';
-      const descEl = document.createElement('p');
-      descEl.textContent = upg.description;
-      info.appendChild(titleEl);
-      info.appendChild(document.createTextNode(' '));
-      info.appendChild(tagEl);
-      info.appendChild(descEl);
-
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `shop-buy-btn${owned ? ' owned' : ''}`;
-      if (owned) {
-        btn.textContent = 'Đã trang bị';
-        btn.disabled = true;
-      } else if (!unlocked) {
-        btn.textContent = `Mở ở Cấp ${upg.unlockLevel}`;
-        btn.disabled = true;
-      } else {
-        btn.textContent = `Mua ${upg.cost} Xu`;
-        if (this.save.coins < upg.cost) {
-          btn.className += ' unaffordable';
+    renderShopModalContent({
+      save: this.save,
+      listEl: list,
+      memListEl: memList,
+      achHeadingEl: document.getElementById('achievements-heading'),
+      achListEl: document.getElementById('achievements-list'),
+      helperBoxEl: document.getElementById('helper-upgrade-box'),
+      catalogListEl: document.getElementById('menu-catalog-list'),
+      onInsufficientCoins: () => {
+        this.showToast('Chưa đủ Xu — hãy phục vụ thêm vài lượt khách đêm nhé.');
+      },
+      onBuyHelperUpgrade: (cost, nextLevel) => {
+        this.save.coins -= cost;
+        this.save.helperLevel = nextLevel;
+        this.save = this.saveManager.save(this.save);
+        this.audio.playCoinChime(true);
+        this.updateTopHud();
+        this.showToast(`Đã nâng cấp Bé Phụ Bếp lên Cấp ${nextLevel}/3!`);
+        this.openShopModal();
+      },
+      onBuyUpgrade: (upgradeId, upgradeName, cost) => {
+        this.save.coins -= cost;
+        this.save.ownedUpgrades.push(upgradeId);
+        this.save = this.saveManager.save(this.save);
+        this.bistro3d?.syncUpgradesAndUnlocks();
+        const unlockedAchCoins = this.checkAndClaimAchievements(true);
+        this.audio.playCoinChime(true);
+        this.updateTopHud();
+        if (unlockedAchCoins === 0) {
+          this.showToast(`Đã lắp đặt ${upgradeName} vào không gian 3D.`);
         }
-        btn.addEventListener('click', () => {
-          if (this.save.coins < upg.cost) {
-            this.showToast('Chưa đủ Xu — hãy phục vụ thêm vài lượt khách đêm nhé.');
-            return;
-          }
-          this.save.coins -= upg.cost;
-          this.save.ownedUpgrades.push(upg.id);
-          this.save = this.saveManager.save(this.save);
-          this.bistro3d?.syncUpgradesAndUnlocks();
-          const unlockedAchCoins = this.checkAndClaimAchievements(true);
-          this.audio.playCoinChime(true);
-          this.updateTopHud();
-          if (unlockedAchCoins === 0) {
-            this.showToast(`Đã lắp đặt ${upg.name} vào không gian 3D.`);
-          }
-          this.openShopModal();
-        });
+        this.openShopModal();
       }
-
-      card.appendChild(info);
-      card.appendChild(btn);
-      list.appendChild(card);
-    }
-
-    const achHeading = document.getElementById('achievements-heading');
-    const achList = document.getElementById('achievements-list');
-    if (achHeading) {
-      achHeading.textContent = `Thành Tựu Hẻm Nhỏ (${this.save.unlockedAchievements.length}/${ACHIEVEMENTS_CONFIG.length})`;
-    }
-    if (achList) {
-      achList.innerHTML = '';
-      const unlockedAchSet = new Set(this.save.unlockedAchievements);
-      for (const ach of ACHIEVEMENTS_CONFIG) {
-        const isUnlocked = unlockedAchSet.has(ach.id);
-        const card = document.createElement('div');
-        card.className = `achievement-card${isUnlocked ? ' unlocked' : ''}`;
-        const title = document.createElement('strong');
-        title.textContent = `${ach.title} ${isUnlocked ? '· Đã mở' : `(+${ach.rewardCoins} Xu)`}`;
-        const desc = document.createElement('div');
-        desc.textContent = ach.description;
-        card.appendChild(title);
-        card.appendChild(desc);
-        achList.appendChild(card);
-      }
-    }
-
-    memList.innerHTML = '';
-    let totalMilestones = 0;
-    let unlockedMilestonesCount = 0;
-    for (const cust of CUSTOMERS_STORY_CONFIG) {
-      const visits = this.save.customerVisits[cust.id] ?? 0;
-      totalMilestones += cust.storyMilestones.length;
-      unlockedMilestonesCount += cust.storyMilestones.filter((m) => visits >= m.visitsRequired).length;
-    }
-    const summaryEl = document.createElement('div');
-    summaryEl.className = 'memory-summary-badge';
-    summaryEl.textContent = `Tiến độ Ký Ức Hẻm Đêm: ${unlockedMilestonesCount}/${totalMilestones} câu chuyện đã mở`;
-    memList.appendChild(summaryEl);
-
-    for (const cust of CUSTOMERS_STORY_CONFIG) {
-      const visits = this.save.customerVisits[cust.id] ?? 0;
-      const perfects = this.save.customerPerfects[cust.id] ?? 0;
-      const maxReq = cust.storyMilestones[cust.storyMilestones.length - 1]?.visitsRequired ?? 8;
-      const pct = Math.min(100, Math.round((visits / maxReq) * 100));
-
-      const row = document.createElement('div');
-      row.className = 'memory-card';
-
-      const headLine = document.createElement('div');
-      const nameStrong = document.createElement('strong');
-      nameStrong.textContent = cust.name;
-      headLine.appendChild(nameStrong);
-      headLine.appendChild(
-        document.createTextNode(` (${cust.roleTitle}) — Ghé: ${visits} · Hoàn hảo: ${perfects}`)
-      );
-
-      const favLine = document.createElement('div');
-      favLine.style.fontSize = '11.5px';
-      favLine.style.color = '#b8aa98';
-      favLine.style.marginTop = '2px';
-      favLine.textContent = `Món tủ: ${cust.favoriteDishLabel}`;
-
-      const barTrack = document.createElement('div');
-      barTrack.className = 'memory-progress-track';
-      const barFill = document.createElement('div');
-      barFill.className = 'memory-progress-fill';
-      barFill.style.width = `${pct}%`;
-      barTrack.appendChild(barFill);
-
-      const noteBox = document.createElement('div');
-      noteBox.className = 'memory-note';
-      const unlockedList = cust.storyMilestones.filter((m) => visits >= m.visitsRequired);
-      for (const m of unlockedList) {
-        const p = document.createElement('div');
-        p.textContent = `• [Mốc ${m.visitsRequired} lần] ${m.memoryNote}`;
-        noteBox.appendChild(p);
-      }
-      const nextMilestone = cust.storyMilestones.find((m) => visits < m.visitsRequired);
-      const hintLine = document.createElement('div');
-      hintLine.textContent = nextMilestone
-        ? `Còn ${nextMilestone.visitsRequired - visits} lần phục vụ đạt chuẩn để mở tâm sự mới...`
-        : 'Đã mở trọn vẹn ký ức thân thiết.';
-      noteBox.appendChild(hintLine);
-
-      row.appendChild(headLine);
-      row.appendChild(favLine);
-      row.appendChild(barTrack);
-      row.appendChild(noteBox);
-      memList.appendChild(row);
-    }
+    });
 
     if (modalBox && prevScrollTop > 0) {
       modalBox.scrollTop = prevScrollTop;
@@ -1149,22 +1234,15 @@ export class MidnightAlley3DApp {
     const recordNote = isNewRecord ? ' Kỷ lục ca đêm mới!' : '';
     summaryEl.textContent = `Khép lại Đêm thứ ${this.save.nightNumber} lúc 02:00 sáng. Quán thu được ${this.coinsEarnedInShift} Xu giữa đêm mưa.${recordNote}`;
     if (statsGrid) {
-      statsGrid.innerHTML = '';
-      const statCards: readonly [string, string][] = [
-        ['Khách hài lòng', `${this.servedPassInShift}/${ORDERS_PER_NIGHT_SHIFT} lượt (${this.perfectInShift} hoàn hảo)`],
-        ['Tip & Chuỗi nóng', `+${this.tipsInShift} Xu (Chuỗi max: x${this.save.bestStreak})`],
-        ['Thưởng Combo & VIP', `+${this.comboBonusInShift} Xu`],
-        ['Kỷ lục doanh thu ca', `${this.save.bestShiftCoins} Xu`]
-      ];
-      for (const [k, v] of statCards) {
-        const box = document.createElement('div');
-        box.className = 'shift-stat-card';
-        box.appendChild(document.createTextNode(k));
-        const val = document.createElement('strong');
-        val.textContent = v;
-        box.appendChild(val);
-        statsGrid.appendChild(box);
-      }
+      renderShiftSummaryStats(statsGrid, {
+        servedPassInShift: this.servedPassInShift,
+        ordersPerShift: ORDERS_PER_NIGHT_SHIFT,
+        perfectInShift: this.perfectInShift,
+        tipsInShift: this.tipsInShift,
+        bestStreak: this.save.bestStreak,
+        comboBonusInShift: this.comboBonusInShift,
+        bestShiftCoins: this.save.bestShiftCoins
+      });
     }
     if (btnReward) {
       btnReward.disabled = this.coinsEarnedInShift <= 0;
@@ -1174,11 +1252,13 @@ export class MidnightAlley3DApp {
   }
 
   private handleShareShiftCard(): void {
-    const text =
+    const baseText =
       `Tiệm Ăn Đêm Hẻm Nhỏ 3D — Đêm ${this.save.nightNumber} (Cấp ${this.save.level})\n` +
       `Doanh thu ca: ${this.coinsEarnedInShift} Xu (Kỷ lục: ${this.save.bestShiftCoins} Xu)\n` +
-      `Phục vụ: ${this.servedPassInShift}/${ORDERS_PER_NIGHT_SHIFT} khách · Chuỗi max: x${this.save.bestStreak}\n` +
-      `Chơi ngay: https://thanhlampro1012.github.io/Tiem_An_Dem_Hem_Nho/`;
+      `Phục vụ: ${this.servedPassInShift}/${ORDERS_PER_NIGHT_SHIFT} khách · Chuỗi max: x${this.save.bestStreak}`;
+    const text = this.platform.shouldAllowExternalLinks()
+      ? `${baseText}\nChơi ngay: https://thanhlampro1012.github.io/Tiem_An_Dem_Hem_Nho/`
+      : baseText;
 
     if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
       void navigator.clipboard.writeText(text).then(
@@ -1286,6 +1366,16 @@ export class MidnightAlley3DApp {
     if (btnSandbox) {
       btnSandbox.textContent = this.save.sandboxUnlockAll ? 'Đang mở 4 Trạm' : 'Thử 4 Trạm';
     }
+    const eventBadge = document.getElementById('hud-night-event-badge');
+    if (eventBadge) {
+      const ev = getNightEventForNight(this.save.nightNumber);
+      const specStation = this.getCurrentSpecialStation();
+      const evTitle = this.save.language === 'en' ? ev.titleEn : ev.titleVi;
+      const endlessSuffix = this.endlessMode
+        ? ` · Endless ${this.endlessServedInRun}`
+        : '';
+      eventBadge.textContent = `${evTitle} · ${t(this.save.language, 'special_prefix')}: ${STATION_LABELS[specStation]}${endlessSuffix}`;
+    }
   }
 
   private openRecipeDialogSafely(): void {
@@ -1323,7 +1413,8 @@ export class MidnightAlley3DApp {
       const card = document.createElement('button');
       card.type = 'button';
       card.className = `order-ticket-card${tk.isVip ? ' vip' : ''}${tk.urgent ? ' urgent' : ''}`;
-      card.addEventListener('click', () => this.bistro3d?.commandWalkToTable(tk.tableIndex));
+      card.title = 'Nhấn để tự đi nấu hoặc giao món cho bàn này';
+      card.addEventListener('click', () => this.bistro3d?.handleOrderTicketClick(tk.tableIndex));
 
       const head = document.createElement('div');
       head.className = 'ot-head';
@@ -1413,9 +1504,10 @@ export class MidnightAlley3DApp {
 
   private renderCounterPrepBar(prep: CounterPrepState | null): void {
     const bar = document.getElementById('counter-prep-bar');
-    this.counterModeActive = Boolean(prep);
+    const lockCounterUi = Boolean(prep) && this.streetViewMode;
+    this.counterModeActive = lockCounterUi;
     if (typeof document !== 'undefined' && document.body?.classList) {
-      if (prep) document.body.classList.add('counter-mode');
+      if (lockCounterUi) document.body.classList.add('counter-mode');
       else document.body.classList.remove('counter-mode');
     }
     if (!bar) return;
@@ -1490,11 +1582,32 @@ export class MidnightAlley3DApp {
       this.toastTimeoutId = null;
     }, 2800);
   }
+
+  public dispose(): void {
+    if (this.toastTimeoutId !== null) {
+      window.clearTimeout(this.toastTimeoutId);
+      this.toastTimeoutId = null;
+    }
+    if (this.whisperTimeoutId !== null) {
+      window.clearTimeout(this.whisperTimeoutId);
+      this.whisperTimeoutId = null;
+    }
+    this.cleanupFocusLifecycle?.();
+    this.cleanupFocusLifecycle = null;
+    this.bistro3d?.dispose();
+    this.bistro3d = null;
+    this.audio.dispose();
+  }
 }
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   window.addEventListener('DOMContentLoaded', () => {
-    new MidnightAlley3DApp();
+    const app = new MidnightAlley3DApp();
+    window.addEventListener('pagehide', (evt) => {
+      if (!evt.persisted) {
+        app.dispose();
+      }
+    });
     const isPortalIframe = Boolean(window.PokiSDK || window.CrazyGames);
     const canRegisterSw =
       !isPortalIframe &&

@@ -169,9 +169,11 @@ export interface Bistro3DCallbacks {
   getSave: () => SaveDataV1;
   isPaused: () => boolean;
   isRainstormRush: () => boolean;
+  isEndlessMode?: () => boolean;
   getOrdersCompletedInShift: () => number;
   getOrdersPerShift: () => number;
   onOrderOutcome: (evt: TableOutcomeEvent) => void;
+  onDishServedToTable?: () => void;
   onWalkOut: (customerId: string) => void;
   onToast: (msg: string) => void;
   onHeldChanged: (held: readonly HeldDishItem[], maxCarry: number) => void;

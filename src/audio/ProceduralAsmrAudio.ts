@@ -15,6 +15,14 @@ export class ProceduralAsmrAudio {
   private isPausedByVisibility = false;
   private lofiTimer: number | null = null;
   private chordStep = 0;
+  private radioChannel: 'rain_night' | 'old_street' | 'acoustic_wood' = 'rain_night';
+  private readonly handleVisibilityChange = (): void => {
+    if (document.hidden) {
+      this.suspendForBackground();
+    } else {
+      this.resumeFromBackground();
+    }
+  };
 
   constructor(
     initialEnabled = true,
@@ -27,13 +35,7 @@ export class ProceduralAsmrAudio {
     this.sfxVolume01 = Math.min(1, Math.max(0, initialSfxPct / 100));
     this.ambienceVolume01 = Math.min(1, Math.max(0, initialAmbPct / 100));
     if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', () => {
-        if (document.hidden) {
-          this.suspendForBackground();
-        } else {
-          this.resumeFromBackground();
-        }
-      });
+      document.addEventListener('visibilitychange', this.handleVisibilityChange);
     }
   }
 
@@ -59,6 +61,11 @@ export class ProceduralAsmrAudio {
     const safe = Number.isFinite(pct) ? pct : 100;
     this.ambienceVolume01 = Math.min(1, Math.max(0, safe / 100));
     this.syncAmbienceGain();
+  }
+
+  public setRadioChannel(channel: 'rain_night' | 'old_street' | 'acoustic_wood'): void {
+    this.radioChannel = channel;
+    this.chordStep = 0;
   }
 
   public isEnabled(): boolean {
@@ -116,6 +123,22 @@ export class ProceduralAsmrAudio {
     this.syncAmbienceGain();
   }
 
+  public dispose(): void {
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+    }
+    if (this.lofiTimer !== null && typeof window !== 'undefined') {
+      window.clearInterval(this.lofiTimer);
+      this.lofiTimer = null;
+    }
+    if (this.ctx && this.ctx.state !== 'closed') {
+      void this.ctx.close();
+    }
+    this.ctx = null;
+    this.rainGain = null;
+    this.cachedNoiseBuf = null;
+  }
+
   private setupRainAmbience(): void {
     if (!this.ctx) return;
     const bufferSize = this.ctx.sampleRate * 2;
@@ -153,13 +176,26 @@ export class ProceduralAsmrAudio {
 
   private startLofiLoop(): void {
     if (typeof window === 'undefined' || this.lofiTimer !== null) return;
-    // Vòng hợp âm Lo-fi Electric Piano ấm: Fmaj7 -> Em7 -> Dm7 -> Cmaj7
-    const chords: readonly (readonly number[])[] = [
-      [174.61, 220.0, 261.63, 329.63],
-      [164.81, 196.0, 246.94, 293.66],
-      [146.83, 174.61, 220.0, 261.63],
-      [130.81, 164.81, 196.0, 246.94]
-    ];
+    const channelChords: Record<'rain_night' | 'old_street' | 'acoustic_wood', readonly (readonly number[])[]> = {
+      rain_night: [
+        [174.61, 220.0, 261.63, 329.63],
+        [164.81, 196.0, 246.94, 293.66],
+        [146.83, 174.61, 220.0, 261.63],
+        [130.81, 164.81, 196.0, 246.94]
+      ],
+      old_street: [
+        [130.81, 164.81, 196.0, 246.94, 293.66],
+        [110.0, 138.59, 164.81, 196.0],
+        [146.83, 174.61, 220.0, 261.63, 329.63],
+        [196.0, 246.94, 293.66, 329.63]
+      ],
+      acoustic_wood: [
+        [196.0, 246.94, 293.66, 392.0],
+        [164.81, 196.0, 246.94, 329.63],
+        [130.81, 164.81, 196.0, 261.63],
+        [146.83, 185.0, 220.0, 293.66]
+      ]
+    };
     this.lofiTimer = window.setInterval(() => {
       if (
         !this.enabled ||
@@ -171,32 +207,35 @@ export class ProceduralAsmrAudio {
       ) {
         return;
       }
+      const chords = channelChords[this.radioChannel];
       const notes = chords[this.chordStep % chords.length]!;
+      const isPluck = this.radioChannel === 'acoustic_wood';
       this.chordStep += 1;
       const now = this.ctx.currentTime;
       const lp = this.ctx.createBiquadFilter();
       lp.type = 'lowpass';
-      lp.frequency.value = 920;
+      lp.frequency.value = isPluck ? 1400 : 920;
       lp.connect(this.ctx.destination);
 
-      const peakChordGain = Math.max(0.0002, 0.011 * this.ambienceVolume01);
+      const peakChordGain = Math.max(0.0002, (isPluck ? 0.014 : 0.011) * this.ambienceVolume01);
       for (let idx = 0; idx < notes.length; idx++) {
         const freq = notes[idx]!;
-        const startAt = now + idx * 0.045; // Rải phím nhẹ như Electric Piano
+        const startAt = now + idx * (isPluck ? 0.16 : 0.045);
         const osc = this.ctx.createOscillator();
         const overtone = this.ctx.createOscillator();
         const gain = this.ctx.createGain();
-        osc.type = 'sine';
+        osc.type = isPluck ? 'triangle' : 'sine';
         osc.frequency.setValueAtTime(freq, startAt);
-        overtone.type = 'triangle';
+        overtone.type = isPluck ? 'sine' : 'triangle';
         overtone.frequency.setValueAtTime(freq * 2, startAt);
 
         const overGain = this.ctx.createGain();
-        overGain.gain.setValueAtTime(0.14, startAt);
+        overGain.gain.setValueAtTime(isPluck ? 0.18 : 0.14, startAt);
 
+        const noteDecay = isPluck ? 0.95 : 2.55;
         gain.gain.setValueAtTime(0.0001, startAt);
-        gain.gain.exponentialRampToValueAtTime(peakChordGain, startAt + 0.14);
-        gain.gain.exponentialRampToValueAtTime(0.0001, startAt + 2.55);
+        gain.gain.exponentialRampToValueAtTime(peakChordGain, startAt + (isPluck ? 0.025 : 0.14));
+        gain.gain.exponentialRampToValueAtTime(0.0001, startAt + noteDecay);
 
         osc.connect(gain);
         overtone.connect(overGain);
@@ -204,8 +243,8 @@ export class ProceduralAsmrAudio {
         gain.connect(lp);
         osc.start(startAt);
         overtone.start(startAt);
-        osc.stop(startAt + 2.6);
-        overtone.stop(startAt + 2.6);
+        osc.stop(startAt + noteDecay + 0.08);
+        overtone.stop(startAt + noteDecay + 0.08);
       }
 
       // Nốt giai điệu Lo-Fi ấm ngẫu hứng nhẹ ở nhịp giữa
@@ -412,6 +451,28 @@ export class ProceduralAsmrAudio {
     setTimeout(() => {
       if (this.canPlaySfx()) this.playTapPlop(1174.66, pan);
     }, 65);
+  }
+
+  public playGuitarSerenade(pan = 0): void {
+    if (!this.canPlaySfx() || !this.ctx) return;
+    const notes = [196.0, 246.94, 293.66, 392.0, 493.88, 392.0];
+    const now = this.ctx.currentTime;
+    const peak = Math.max(0.001, 0.032 * this.sfxVolume01);
+    notes.forEach((freq, idx) => {
+      if (!this.ctx) return;
+      const startAt = now + idx * 0.18;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, startAt);
+      gain.gain.setValueAtTime(0.0001, startAt);
+      gain.gain.exponentialRampToValueAtTime(peak, startAt + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startAt + 1.15);
+      osc.connect(gain);
+      this.connectOutput(gain, pan);
+      osc.start(startAt);
+      osc.stop(startAt + 1.2);
+    });
   }
 
   public playCoinChime(isCombo = false, pan = 0): void {

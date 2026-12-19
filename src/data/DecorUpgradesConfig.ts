@@ -7,6 +7,8 @@ import type { DecorUpgradeDef } from '../types/game.ts';
  */
 export const DEV_SANDBOX_ENABLED = true;
 export const DEV_SANDBOX_TOGGLE_VISIBLE = DEV_SANDBOX_ENABLED;
+export const SANDBOX_REWARD_UNLOCK_LEVEL = 12;
+export const HELPER_UPGRADE_COSTS: readonly number[] = [180, 340, 560];
 
 /**
  * Bật kết xuất trực tiếp bộ 55 ảnh .webp Bán tả thực phân lớp trong public/assets/;

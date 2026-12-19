@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 SRC_DIR = PROJECT_ROOT / "src"
-DIST_ASSETS_DIR = PROJECT_ROOT / "dist" / "assets"
+DIST_STANDALONE_DIR = PROJECT_ROOT / "dist_standalone"
+DIST_STANDALONE_ASSETS = DIST_STANDALONE_DIR / "assets"
 COMPILED_DIR = PROJECT_ROOT / "tools" / ".compiled_esm"
 INDEX_HTML = PROJECT_ROOT / "index.html"
 PLAY_NOW_HTML = PROJECT_ROOT / "PLAY_NOW_MVP.html"
@@ -24,11 +26,13 @@ PURE_CORE_MODULES = [
     "data/RecipesConfig.ts",
     "data/CustomersStoryConfig.ts",
     "data/DecorUpgradesConfig.ts",
+    "data/NightEventsConfig.ts",
+    "data/I18n.ts",
+    "data/Regulars.ts",
     "state/GameCore.ts",
     "state/SaveManager.ts",
     "platform/PlatformBridge.ts",
     "audio/ProceduralAsmrAudio.ts",
-    "stations/StationControllers.ts",
 ]
 
 
@@ -411,43 +415,47 @@ def strip_typescript_types(ts_code: str, strip_imports_exports: bool = False) ->
     return "".join(parts)
 
 
-def get_latest_vite_bundle() -> Path:
-    """Tìm bundle production mới nhất từ Vite; tự gọi `npx vite build` nếu chưa có hoặc mã nguồn `src/` mới hơn."""
-    src_latest_mtime = max(
-        (p.stat().st_mtime for p in SRC_DIR.rglob("*.ts")),
-        default=0.0,
-    )
-    index_mtime = INDEX_HTML.stat().st_mtime if INDEX_HTML.exists() else 0.0
-    newest_input = max(src_latest_mtime, index_mtime)
-
-    existing = sorted(
-        DIST_ASSETS_DIR.glob("index-*.js") if DIST_ASSETS_DIR.exists() else [],
-        key=lambda p: p.stat().st_mtime,
-        reverse=True,
-    )
-    if existing and existing[0].stat().st_mtime >= newest_input:
-        return existing[0]
-
+def build_standalone_bundle_text() -> tuple[str, str, str]:
+    """Chạy `vite build` với VITE_STANDALONE=1 để xuất 1 bundle JS + CSS duy nhất, đọc xong dọn dist_standalone/."""
     npx_bin = "npx.cmd" if os.name == "nt" else "npx"
+    env = os.environ.copy()
+    env["VITE_STANDALONE"] = "1"
+    if DIST_STANDALONE_DIR.exists():
+        shutil.rmtree(DIST_STANDALONE_DIR, ignore_errors=True)
     res = subprocess.run(
         [npx_bin, "vite", "build"],
         cwd=str(PROJECT_ROOT),
+        env=env,
         capture_output=True,
         text=True,
         encoding="utf-8",
         check=False,
     )
     if res.returncode != 0:
-        raise RuntimeError(f"Vite build failed while creating PLAY_NOW_MVP.html:\n{res.stdout}\n{res.stderr}")
+        raise RuntimeError(f"Standalone Vite build failed:\n{res.stdout}\n{res.stderr}")
 
-    built = sorted(
-        DIST_ASSETS_DIR.glob("index-*.js"),
+    built_js = sorted(
+        DIST_STANDALONE_ASSETS.glob("index-*.js"),
         key=lambda p: p.stat().st_mtime,
         reverse=True,
     )
-    if not built:
-        raise FileNotFoundError(f"No Vite JS bundle found in {DIST_ASSETS_DIR}")
-    return built[0]
+    built_css = sorted(
+        DIST_STANDALONE_ASSETS.glob("index-*.css"),
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )
+    if not built_js:
+        raise FileNotFoundError(f"No standalone Vite JS bundle found in {DIST_STANDALONE_ASSETS}")
+
+    js_name = built_js[0].name
+    js_text = built_js[0].read_text(encoding="utf-8")
+    css_name = built_css[0].name if built_css else ""
+    css_text = built_css[0].read_text(encoding="utf-8") if built_css else ""
+    shutil.rmtree(DIST_STANDALONE_DIR, ignore_errors=True)
+
+    if re.search(r"^\s*import\s+.*from\s+['\"]\./", js_text, flags=re.MULTILINE):
+        raise RuntimeError("Standalone JS bundle unexpectedly contains relative ES imports!")
+    return js_text, css_text, f"{js_name}{', ' + css_name if css_name else ''}"
 
 
 def main() -> None:
@@ -464,9 +472,9 @@ def main() -> None:
         mjs_out.parent.mkdir(parents=True, exist_ok=True)
         mjs_out.write_text(mjs_code, encoding="utf-8")
 
-    # 2. Nhúng trọn bộ bundle Three.js 3D production từ Vite vào PLAY_NOW_MVP.html chạy trực tiếp 1 chạm
-    bundle_path = get_latest_vite_bundle()
-    vite_js = bundle_path.read_text(encoding="utf-8").replace("</script", "<\\/script")
+    # 2. Nhúng trọn bộ bundle Three.js 3D & CSS production từ Vite vào PLAY_NOW_MVP.html chạy trực tiếp 1 chạm
+    raw_js, raw_css, bundle_label = build_standalone_bundle_text()
+    vite_js = raw_js.replace("</script", "<\\/script")
     full_bundle_js = (
         "/* AUTO-GENERATED 3D STANDALONE BUNDLE BY tools/build_standalone_mvp.py */\n"
         "(function () {\n'use strict';\n"
@@ -476,6 +484,11 @@ def main() -> None:
 
     html_src = INDEX_HTML.read_text(encoding="utf-8")
     standalone_html = html_src.replace('<link rel="manifest" href="./manifest.webmanifest" />', "")
+    if raw_css:
+        vite_css = raw_css.replace("</style", "<\\/style")
+        if "</head>" not in standalone_html:
+            raise RuntimeError("Could not find </head> in index.html")
+        standalone_html = standalone_html.replace("</head>", f"  <style>\n{vite_css}\n  </style>\n</head>", 1)
     script_tag = '<script type="module" src="/src/main.ts"></script>'
     if script_tag not in standalone_html:
         raise RuntimeError('Could not find <script type="module" src="/src/main.ts"></script> in index.html')
@@ -483,7 +496,7 @@ def main() -> None:
     standalone_html = standalone_html.replace(script_tag, f"<script>\n{full_bundle_js}\n</script>")
     PLAY_NOW_HTML.write_text(standalone_html, encoding="utf-8")
     size_kb = PLAY_NOW_HTML.stat().st_size / 1024
-    print(f"[OK] Built .compiled_esm/ pure core & 3D PLAY_NOW_MVP.html ({size_kb:.1f} KB, from {bundle_path.name})")
+    print(f"[OK] Built .compiled_esm/ pure core & 3D PLAY_NOW_MVP.html ({size_kb:.1f} KB, from {bundle_label})")
 
 
 if __name__ == "__main__":

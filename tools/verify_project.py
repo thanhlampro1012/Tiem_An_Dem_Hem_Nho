@@ -39,25 +39,34 @@ REQUIRED_FILES = [
     "vite.config.ts",
     "capacitor.config.ts",
     "public/manifest.webmanifest",
+    "public/assets/icons/icon-192.png",
+    "public/assets/icons/icon-512.png",
     ".vscode/tasks.json",
     "src/types/game.ts",
     "src/data/AssetManifest.ts",
     "src/data/RecipesConfig.ts",
     "src/data/CustomersStoryConfig.ts",
     "src/data/DecorUpgradesConfig.ts",
+    "src/data/NightEventsConfig.ts",
+    "src/data/I18n.ts",
     "src/data/Regulars.ts",
     "src/state/GameCore.ts",
     "src/state/KitchenRecipes.ts",
     "src/state/SaveManager.ts",
     "src/platform/PlatformBridge.ts",
     "src/audio/ProceduralAsmrAudio.ts",
-    "src/stations/StationControllers.ts",
     "src/stations/RecipePicker.ts",
+    "src/styles/app.css",
+    "src/ui/ShopAndModalsUI.ts",
     "src/engine3d/ProceduralPBR.ts",
     "src/engine3d/AlleyWorld3D.ts",
     "src/engine3d/KitchenAndProps3D.ts",
     "src/engine3d/Characters3D.ts",
     "src/engine3d/Bistro3DTypes.ts",
+    "src/engine3d/Bistro3DConstants.ts",
+    "src/engine3d/StationSystem3D.ts",
+    "src/engine3d/CustomerSystem3D.ts",
+    "src/engine3d/InputCamera3D.ts",
     "src/engine3d/FirstPersonRig3D.ts",
     "src/engine3d/WorldOverlay3D.ts",
     "src/engine3d/EnvironmentFx3D.ts",
@@ -66,6 +75,7 @@ REQUIRED_FILES = [
     "tools/generate_starter_webp_assets.py",
     "tools/build_standalone_mvp.py",
     "tools/headless_gameplay_audit.mjs",
+    "tools/recipe_service_audit.mjs",
     "tools/verify_project.py",
 ]
 
@@ -87,7 +97,7 @@ def check_required_files() -> None:
     for p in expected_prompts:
         if p not in prompts_md:
             raise AssertionError(f"MASTER_PROMPTS_5_PHA_ANTI_IDE.md missing section: {p}")
-    print(f"[PASS] 1/6 Required files ({len(REQUIRED_FILES)} files, 3D Engine included) & Master Prompts verified.")
+    print(f"[PASS] 1/7 Required files ({len(REQUIRED_FILES)} files, 3D Engine included) & Master Prompts verified.")
 
 
 def check_55_webp_assets_and_3d_decor() -> None:
@@ -143,7 +153,7 @@ def check_55_webp_assets_and_3d_decor() -> None:
     total_mb = total_bytes / (1024 * 1024)
     if total_mb > 3.0:
         raise AssertionError(f"Web-First asset budget exceeded 3.0 MB: {total_mb:.2f} MB")
-    print(f"[PASS] 2/6 All 55 .webp assets ({total_mb:.2f} MB < 3.0 MB) & all 9/9 3D Decor models verified.")
+    print(f"[PASS] 2/7 All 55 .webp assets ({total_mb:.2f} MB < 3.0 MB) & all 9/9 3D Decor models verified.")
 
 
 def check_typescript_strict_and_dom_ids() -> None:
@@ -167,15 +177,18 @@ def check_typescript_strict_and_dom_ids() -> None:
     missing_dom_ids = referenced_ids - html_ids
     if missing_dom_ids:
         raise AssertionError(f"TypeScript references DOM IDs missing in index.html: {missing_dom_ids}")
-    print(f"[PASS] 3/6 Strict TypeScript hygiene (0 `any`) & {len(referenced_ids)} DOM IDs cross-checked.")
+    print(f"[PASS] 3/7 Strict TypeScript hygiene (0 `any`) & {len(referenced_ids)} DOM IDs cross-checked.")
 
 
 def check_mobile_touch_and_low_end_css() -> None:
-    html_text = (PROJECT_ROOT / "index.html").read_text(encoding="utf-8")
-    if "@media (max-height: 540px) and (min-width: 560px)" not in html_text:
-        raise AssertionError("Missing landscape mobile responsive layout media query!")
-    if "#app-shell.low-end-mode" not in html_text or "backdrop-filter: none !important" not in html_text:
-        raise AssertionError("Missing `.low-end-mode` GPU blur disable rules for weak devices!")
+    css_text = (PROJECT_ROOT / "src/styles/app.css").read_text(encoding="utf-8")
+    mvp_html = (PROJECT_ROOT / "PLAY_NOW_MVP.html").read_text(encoding="utf-8")
+    if "@media (max-height: 540px) and (min-width: 560px)" not in css_text:
+        raise AssertionError("Missing landscape mobile responsive layout media query in src/styles/app.css!")
+    if "#app-shell.low-end-mode" not in css_text or "backdrop-filter: none !important" not in css_text:
+        raise AssertionError("Missing `.low-end-mode` GPU blur disable rules in src/styles/app.css!")
+    if "<style>" not in mvp_html or "#app-shell.low-end-mode" not in mvp_html:
+        raise AssertionError("PLAY_NOW_MVP.html is missing inlined CSS bundle!")
 
     required_touch_classes = [
         ".hud-btn",
@@ -189,14 +202,14 @@ def check_mobile_touch_and_low_end_css() -> None:
         ".serve-customer-btn",
     ]
     for cls in required_touch_classes:
-        m = re.search(r"(?:^|\n)[ \t]*" + re.escape(cls) + r"\s*\{([^}]+)\}", html_text)
+        m = re.search(r"(?:^|\n)[ \t]*" + re.escape(cls) + r"\s*\{([^}]+)\}", css_text)
         if not m:
             raise AssertionError(f"Missing CSS rule for touch button class {cls}")
         block = m.group(1)
         mh = re.search(r"min-height:\s*(\d+)px", block)
         if not mh or int(mh.group(1)) < 44:
             raise AssertionError(f"Button class {cls} violates Mobile >=44px touch target rule!")
-    print("[PASS] 4/6 Mobile touch ergonomics (>=44px), Landscape HUD & Low-End Mode CSS verified.")
+    print("[PASS] 4/7 Mobile touch ergonomics (>=44px), Landscape HUD, Low-End CSS & inlined MVP CSS verified.")
 
 
 def check_standalone_mvp_dom_simulation() -> None:
@@ -242,7 +255,7 @@ function createMockElement(tag, id = '') {
     title: '',
     clientWidth: 1280,
     clientHeight: 720,
-    style: { width: '', height: '', display: '', transform: '', fontSize: '', color: '', marginTop: '' },
+    style: { width: '', height: '', display: '', transform: '', fontSize: '', color: '', marginTop: '', borderColor: '' },
     classList: makeClassList(),
     relList: { supports: () => false },
     children,
@@ -315,6 +328,7 @@ const sandboxWindow = {
 const sandboxDocument = {
   hidden: false,
   activeElement: null,
+  documentElement: { lang: 'vi' },
   body: createMockElement('body'),
   getElementById: (id) => elementsById.get(id) || null,
   createElement: (tag) => createMockElement(tag),
@@ -396,9 +410,9 @@ assert.ok(elementsById.get('btn-audio-toggle').textContent.includes('Tắt'), 'P
 (winListeners.get('keydown') || []).forEach(fn => fn({ key: 'm' }));
 assert.ok(elementsById.get('btn-audio-toggle').textContent.includes('Bật'), 'Phím M lần 2 phải bật lại ASMR');
 elementsById.get('btn-toggle-cam-view').click();
-assert.ok(elementsById.get('btn-toggle-cam-view').textContent.includes('Nhập Vai'), 'Bấm Toàn Cảnh phải đổi nhãn sang Nhập Vai');
+assert.ok(elementsById.get('btn-toggle-cam-view').textContent.includes('Toàn Cảnh'), 'Từ Toàn Cảnh bấm Nhập Vai phải đổi nhãn sang Toàn Cảnh');
 elementsById.get('btn-reset-cam').click();
-assert.ok(elementsById.get('btn-toggle-cam-view').textContent.includes('Toàn Cảnh'), 'Đặt lại góc nhìn phải khôi phục nhãn Toàn Cảnh');
+assert.ok(elementsById.get('btn-toggle-cam-view').textContent.includes('Nhập Vai'), 'Đặt lại góc nhìn phải khôi phục mặc định Toàn Cảnh (nhãn Nhập Vai)');
 assert.ok(elementsById.get('fps-crosshair'), 'Phải có tâm ngắm First-Person');
 assert.ok(elementsById.get('fps-reticle-prompt'), 'Phải có nhãn gợi ý tâm ngắm');
 assert.ok(elementsById.get('btn-lock-mouse'), 'Phải có nút Khóa Chuột FPS');
@@ -424,10 +438,33 @@ elementsById.get('input-save-code').value = exportedMab;
 elementsById.get('btn-import-save').click();
 assert.ok(elementsById.get('btn-toggle-zen').textContent.includes('Bật'), 'Nhập lại MAB1 phải khôi phục đúng Zen Mode');
 
-// 6. Kiểm tra bật chế độ Sandbox 4 Trạm
+// 6. Kiểm tra bật chế độ Sandbox 4 Trạm & tính năng Pha 1-4 (Radio, Theme, i18n VI/EN, Onboarding, Catalog, Endless)
 elementsById.get('btn-sandbox-toggle').click();
 const unlockedBtns = elementsById.get('quick-station-bar').children.filter(b => !b.className.includes('locked'));
 assert.equal(unlockedBtns.length, 4, 'Bật 4 Trạm phải mở khóa cả 4 nút chạy nhanh Trạm');
+
+elementsById.get('btn-dismiss-onboarding').click();
+assert.equal(elementsById.get('onboarding-guide-pill').classList.contains('hidden'), true, 'Bấm ẩn onboarding phải ẩn thanh gợi ý');
+
+elementsById.get('btn-cycle-radio').click();
+assert.ok(elementsById.get('btn-cycle-radio').textContent.includes('Phố Cũ'), 'Đổi kênh Radio lần 1 phải sang Phố Cũ');
+elementsById.get('btn-cycle-theme').click();
+assert.ok(elementsById.get('btn-cycle-theme').textContent.includes('Hoa Đăng'), 'Đổi chủ đề lần 1 phải sang Hoa Đăng');
+
+elementsById.get('btn-toggle-lang').click();
+assert.equal(sandboxDocument.documentElement.lang, 'en', 'Chuyển ngôn ngữ phải đặt documentElement.lang = en');
+assert.ok(elementsById.get('btn-toggle-lang').textContent.includes('EN'));
+elementsById.get('btn-toggle-lang').click();
+assert.equal(sandboxDocument.documentElement.lang, 'vi', 'Chuyển ngôn ngữ lần 2 phải quay lại vi');
+
+elementsById.get('btn-open-shop').click();
+assert.ok(elementsById.get('menu-catalog-list').children.length >= 4, 'Sổ Thực Đơn phải hiển thị đủ 4 nhóm trạm bếp');
+assert.equal(elementsById.get('helper-upgrade-box').children.length, 1, 'Phải hiển thị thẻ nâng cấp Bé Phụ Bếp 3D');
+
+elementsById.get('btn-toggle-endless').click();
+assert.equal(elementsById.get('btn-end-endless').classList.contains('hidden'), false, 'Bật Endless Mode phải hiện nút Chốt ca vô tận');
+elementsById.get('btn-end-endless').click();
+assert.equal(elementsById.get('btn-end-endless').classList.contains('hidden'), true, 'Chốt ca vô tận phải ẩn nút và mở tổng kết');
 """
     res = subprocess.run(
         ["node", "-e", sim_runner, str(PROJECT_ROOT / "PLAY_NOW_MVP.html")],
@@ -438,7 +475,7 @@ assert.equal(unlockedBtns.length, 4, 'Bật 4 Trạm phải mở khóa cả 4 n�
     )
     if res.returncode != 0:
         raise AssertionError(f"PLAY_NOW_MVP.html 3D DOM simulation failed:\nSTDOUT: {res.stdout}\nSTDERR: {res.stderr}")
-    print("[PASS] 5/6 3D PLAY_NOW_MVP.html Low-End Presets, Zen Mode, WASD/B/H/M Shortcuts, MAB1 & 2-Tap Reset verified.")
+    print("[PASS] 5/7 3D PLAY_NOW_MVP.html Low-End Presets, Zen Mode, WASD/B/H/M Shortcuts, MAB1 & 2-Tap Reset verified.")
 
 
 def run_node_headless_gameplay_audit() -> None:
@@ -451,7 +488,20 @@ def run_node_headless_gameplay_audit() -> None:
     )
     if res.returncode != 0:
         raise AssertionError(f"Headless gameplay audit failed:\nSTDOUT: {res.stdout}\nSTDERR: {res.stderr}")
-    print(f"[PASS] 6/6 {res.stdout.strip()}")
+    print(f"[PASS] 6/7 {res.stdout.strip()}")
+
+
+def run_node_recipe_service_audit() -> None:
+    res = subprocess.run(
+        ["node", str(PROJECT_ROOT / "tools/recipe_service_audit.mjs")],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    if res.returncode != 0:
+        raise AssertionError(f"Recipe service audit failed:\nSTDOUT: {res.stdout}\nSTDERR: {res.stderr}")
+    print(f"[PASS] 7/7 Recipe service audit: {res.stdout.strip()}")
 
 
 def main() -> None:
@@ -462,6 +512,7 @@ def main() -> None:
     check_mobile_touch_and_low_end_css()
     check_standalone_mvp_dom_simulation()
     run_node_headless_gameplay_audit()
+    run_node_recipe_service_audit()
     print("=== ALL CHECKS PASSED (100%) ===")
 
 
