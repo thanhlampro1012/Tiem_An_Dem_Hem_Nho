@@ -94,6 +94,8 @@ export interface StationRuntimeState {
   scoopKind: 'none' | 'strainer' | 'ladle' | 'tongs' | 'brush' | 'shake_fryer' | 'ice' | 'pour_drink' | 'seal';
   scoopT: number;
   pendingFinish: boolean;
+  sideAHeat: number;
+  sideBHeat: number;
   fuel: number;
   refillAnimT: number;
   labelEl: HTMLElement | null;
@@ -170,6 +172,8 @@ export interface Bistro3DCallbacks {
   isPaused: () => boolean;
   isRainstormRush: () => boolean;
   isEndlessMode?: () => boolean;
+  isAlleyFeastActive?: () => boolean;
+  onRequestOpenRecipePicker?: () => void;
   getOrdersCompletedInShift: () => number;
   getOrdersPerShift: () => number;
   onOrderOutcome: (evt: TableOutcomeEvent) => void;

@@ -40,10 +40,58 @@ function finalizeTexture(
   return tex;
 }
 
+function heightCanvasToNormalMap(
+  heightCanvas: HTMLCanvasElement,
+  strength: number,
+  repeatX: number,
+  repeatY: number
+): THREE.CanvasTexture {
+  const w = heightCanvas.width;
+  const h = heightCanvas.height;
+  const dst = document.createElement('canvas');
+  dst.width = w;
+  dst.height = h;
+  const dstCtx = dst.getContext('2d');
+  const srcCtx = heightCanvas.getContext('2d');
+  if (dstCtx && srcCtx && w > 2 && h > 2) {
+    const srcData = srcCtx.getImageData(0, 0, w, h).data;
+    const out = dstCtx.createImageData(w, h);
+    const outData = out.data;
+    const sample = (x: number, y: number): number => {
+      const wx = ((x % w) + w) % w;
+      const wy = ((y % h) + h) % h;
+      return (srcData[(wy * w + wx) * 4] ?? 128) / 255;
+    };
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const dx = (sample(x - 1, y) - sample(x + 1, y)) * strength;
+        const dy = (sample(x, y - 1) - sample(x, y + 1)) * strength;
+        const invLen = 1 / Math.sqrt(dx * dx + dy * dy + 1);
+        const idx = (y * w + x) * 4;
+        outData[idx] = Math.round((dx * invLen * 0.5 + 0.5) * 255);
+        outData[idx + 1] = Math.round((dy * invLen * 0.5 + 0.5) * 255);
+        outData[idx + 2] = Math.round((invLen * 0.5 + 0.5) * 255);
+        outData[idx + 3] = 255;
+      }
+    }
+    dstCtx.putImageData(out, 0, 0);
+  }
+  const tex = new THREE.CanvasTexture(dst);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.anisotropy = activeAnisotropy;
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export interface PBRTextureSet {
   map: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
   roughnessMap: THREE.CanvasTexture;
+  bumpCanvas?: HTMLCanvasElement;
+  repeat?: readonly [number, number];
 }
 
 export interface BistroPBRBundle {
@@ -82,6 +130,7 @@ export interface BistroPBRBundle {
     bunBo: THREE.CanvasTexture;
     traDa: THREE.CanvasTexture;
   };
+  applyQualityTier: (lowQuality: boolean) => void;
   dispose: () => void;
 }
 
@@ -192,7 +241,9 @@ function createWoodPlankPBR(
   return {
     map: finalizeTexture(cCol, true, repeatX, repeatY),
     bumpMap: finalizeTexture(cBmp, false, repeatX, repeatY),
-    roughnessMap: finalizeTexture(cRgh, false, repeatX, repeatY)
+    roughnessMap: finalizeTexture(cRgh, false, repeatX, repeatY),
+    bumpCanvas: cBmp,
+    repeat: [repeatX, repeatY]
   };
 }
 
@@ -275,7 +326,9 @@ function createWetAlleyAsphaltPBR(): PBRTextureSet {
   return {
     map: finalizeTexture(cCol, true, 5, 3),
     bumpMap: finalizeTexture(cBmp, false, 5, 3),
-    roughnessMap: finalizeTexture(cRgh, false, 5, 3)
+    roughnessMap: finalizeTexture(cRgh, false, 5, 3),
+    bumpCanvas: cBmp,
+    repeat: [5, 3]
   };
 }
 
@@ -328,7 +381,9 @@ function createKitchenTilePBR(): PBRTextureSet {
   return {
     map: finalizeTexture(cCol, true, 5, 1.5),
     bumpMap: finalizeTexture(cBmp, false, 5, 1.5),
-    roughnessMap: finalizeTexture(cRgh, false, 5, 1.5)
+    roughnessMap: finalizeTexture(cRgh, false, 5, 1.5),
+    bumpCanvas: cBmp,
+    repeat: [5, 1.5]
   };
 }
 
@@ -418,7 +473,9 @@ function createCorrugatedRoofPBR(): PBRTextureSet {
   return {
     map: finalizeTexture(cCol, true, 4, 1),
     bumpMap: finalizeTexture(cBmp, false, 4, 1),
-    roughnessMap: finalizeTexture(cRgh, false, 4, 1)
+    roughnessMap: finalizeTexture(cRgh, false, 4, 1),
+    bumpCanvas: cBmp,
+    repeat: [4, 1]
   };
 }
 
@@ -953,14 +1010,14 @@ export function createBistroPBRBundle(lowQuality = false): BistroPBRBundle {
   activeTexScale = lowQuality ? 0.5 : 1;
   activeAnisotropy = lowQuality ? 1 : 4;
   try {
-    return buildBistroPBRBundle();
+    return buildBistroPBRBundle(lowQuality);
   } finally {
     activeTexScale = 1;
     activeAnisotropy = 4;
   }
 }
 
-function buildBistroPBRBundle(): BistroPBRBundle {
+function buildBistroPBRBundle(initialLowQuality: boolean): BistroPBRBundle {
   const disposables: (THREE.Texture | THREE.Material)[] = [];
   const trackSet = (s: PBRTextureSet): PBRTextureSet => {
     disposables.push(s.map, s.bumpMap, s.roughnessMap);
@@ -1236,6 +1293,68 @@ function buildBistroPBRBundle(): BistroPBRBundle {
     contactShadowMat
   );
 
+  const normalTargets: readonly {
+    mat: THREE.MeshStandardMaterial;
+    set: PBRTextureSet;
+    strength: number;
+    scale: number;
+  }[] = [
+    { mat: woodFloorMat, set: floorSet, strength: 2.2, scale: 0.45 },
+    { mat: tableWoodMat, set: tableSet, strength: 1.6, scale: 0.32 },
+    { mat: wetAsphaltMat, set: asphaltSet, strength: 2.8, scale: 0.62 },
+    { mat: kitchenTileMat, set: tileSet, strength: 2.2, scale: 0.42 },
+    { mat: corrugatedRoofMat, set: roofSet, strength: 3.2, scale: 0.68 }
+  ];
+  const normalMaps: (THREE.CanvasTexture | null)[] = normalTargets.map(() => null);
+  const anisoTexList: THREE.CanvasTexture[] = [
+    floorSet.map,
+    patioSet.map,
+    tableSet.map,
+    darkWoodSet.map,
+    asphaltSet.map,
+    tileSet.map,
+    plasterSet.map,
+    roofSet.map,
+    steelSet.map
+  ];
+
+  const applyQualityTier = (isLow: boolean): void => {
+    const aniso = isLow ? 1 : 4;
+    for (const tex of anisoTexList) {
+      tex.anisotropy = aniso;
+      tex.needsUpdate = true;
+    }
+    normalTargets.forEach((entry, idx) => {
+      if (!isLow) {
+        let nm = normalMaps[idx];
+        if (!nm && entry.set.bumpCanvas && entry.set.repeat) {
+          const prevAniso = activeAnisotropy;
+          activeAnisotropy = aniso;
+          nm = heightCanvasToNormalMap(
+            entry.set.bumpCanvas,
+            entry.strength,
+            entry.set.repeat[0],
+            entry.set.repeat[1]
+          );
+          activeAnisotropy = prevAniso;
+          normalMaps[idx] = nm;
+          disposables.push(nm);
+        }
+        if (nm) {
+          nm.anisotropy = aniso;
+          entry.mat.normalMap = nm;
+          entry.mat.normalScale.set(entry.scale, entry.scale);
+          entry.mat.bumpMap = null;
+        }
+      } else {
+        entry.mat.normalMap = null;
+        entry.mat.bumpMap = entry.set.bumpMap;
+      }
+      entry.mat.needsUpdate = true;
+    });
+  };
+  applyQualityTier(initialLowQuality);
+
   return {
     woodFloorMat,
     patioDeckMat,
@@ -1272,6 +1391,7 @@ function buildBistroPBRBundle(): BistroPBRBundle {
       bunBo: neonBunBo,
       traDa: neonTraDa
     },
+    applyQualityTier,
     dispose: () => {
       for (const item of disposables) item.dispose();
     }

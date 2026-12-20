@@ -29,7 +29,11 @@ for (const station of stations) {
   assert.equal(wrong.isPass, false);
   assert.equal(wrong.tipCoins, 0);
   assert.equal(wrong.comboBonusCoins, 0);
-  if (station === 'grill') assert.ok(scoreSingleDish(finishRecipe(a, 80, false), a) < 90);
+  if (station === 'grill') {
+    assert.ok(scoreSingleDish(finishRecipe(a, 80, false), a) < 90);
+    assert.ok(scoreSingleDish(finishRecipe(a, 78, true, 15), a) < 90, 'Mặt 2 mới nướng 15% không được chấm Golden');
+    assert.equal(scoreSingleDish(finishRecipe(a, 78, true, 78), a), 100, 'Cả 2 mặt đều đạt vùng vàng phải đạt 100 điểm');
+  }
   if (station === 'noodle') {
     a.toppings.length = 0;
     assert.equal(ready.toppings.length, 1);

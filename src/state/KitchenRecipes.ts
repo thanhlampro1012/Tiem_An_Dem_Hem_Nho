@@ -2,12 +2,20 @@ import type { PreparedDish, RequestedDish } from '../types/game.ts';
 import { scoreSingleDish } from './GameCore.ts';
 
 // Chốt công thức tại thời điểm bắt đầu nấu, không phụ thuộc khách còn ở bàn hay không.
-export function finishRecipe(recipe: RequestedDish, heat = 0, flipped = false): PreparedDish {
+export function finishRecipe(
+  recipe: RequestedDish,
+  heat = 0,
+  flipped = false,
+  sideBHeatOverride?: number
+): PreparedDish {
   switch (recipe.station) {
     case 'noodle': return { ...recipe, toppings: [...recipe.toppings] };
     case 'drink': return { ...recipe, sealed: true };
     case 'fryer': return { ...recipe, fryHeat: heat };
-    case 'grill': return { ...recipe, sideAHeat: heat, sideBHeat: flipped ? heat : 0 };
+    case 'grill': {
+      const sideB = typeof sideBHeatOverride === 'number' ? sideBHeatOverride : (flipped ? heat : 0);
+      return { ...recipe, sideAHeat: heat, sideBHeat: sideB };
+    }
   }
 }
 

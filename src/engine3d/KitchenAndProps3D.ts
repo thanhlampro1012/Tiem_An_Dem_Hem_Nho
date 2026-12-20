@@ -125,6 +125,27 @@ export function createDish3D(
     if (prepStage === 1) return g;
 
     g.add(broth);
+    const oilHex = noodle?.broth === 'spicy_red' ? 0xef4444 : 0xfef08a;
+    const oilMat = getCachedMat(`n_oil_${oilHex}`, {
+      color: oilHex,
+      roughness: 0.1,
+      metalness: 0.12
+    });
+    const oilGeo = getCachedGeo('n_oil', () => new THREE.CircleGeometry(0.017, 8));
+    for (const [ox, oz, os] of [
+      [-0.12, -0.02, 1.0],
+      [0.05, 0.14, 0.85],
+      [0.14, 0.04, 1.15],
+      [-0.04, 0.15, 0.78],
+      [0.02, -0.14, 0.92],
+      [-0.14, 0.09, 0.8]
+    ] as const) {
+      const drop = new THREE.Mesh(oilGeo, oilMat);
+      drop.rotation.x = -Math.PI / 2;
+      drop.position.set(ox, 0.176, oz);
+      drop.scale.setScalar(os);
+      g.add(drop);
+    }
     if (prepStage === 2) return g;
 
     // Nửa quả trứng lòng đào chín tới
@@ -186,25 +207,51 @@ export function createDish3D(
     const stickMat = getCachedMat('g_stick', { color: 0xf1d299, roughness: 0.65 });
     const meatMat = getCachedMat(isBurnt ? 'g_meat_burnt' : 'g_meat_' + variantColor, {
       color: isBurnt ? 0x262220 : variantColor,
-      roughness: isBurnt ? 0.92 : 0.26,
-      metalness: isBurnt ? 0 : 0.08
+      roughness: isBurnt ? 0.92 : 0.22,
+      metalness: isBurnt ? 0 : 0.1
     });
     const vegMat = getCachedMat('g_veg', { color: 0x4d7c0f, roughness: 0.55 });
     const stickGeo = getCachedGeo('g_stick', () => new THREE.CylinderGeometry(0.01, 0.01, 0.5, 6));
-    const chunkGeo = getCachedGeo('g_chunk', () => new THREE.BoxGeometry(0.105, 0.082, 0.095));
+    const chunkGeo = getCachedGeo('g_chunk_round', () => new THREE.SphereGeometry(0.058, 10, 8));
+    const searGeo = getCachedGeo('g_sear', () => new THREE.BoxGeometry(0.09, 0.008, 0.016));
+    const searMat = getCachedMat('g_sear', { color: 0x1c1410, roughness: 0.92 });
+    const sesameGeo = getCachedGeo('g_sesame', () => new THREE.SphereGeometry(0.009, 5, 5));
+    const sesameMat = getCachedMat('g_sesame', { color: 0xfef3c7, roughness: 0.55 });
     const vegGeo = getCachedGeo('g_veg', () => new THREE.BoxGeometry(0.04, 0.065, 0.075));
 
     if (recipe?.station === 'grill' && recipe.base === 'garlic_bread') {
-      const loaf = new THREE.Mesh(
-        getCachedGeo('toast', () => new THREE.SphereGeometry(0.1, 12, 8)),
-        getCachedMat('toast_' + isBurnt, { color: isBurnt ? 0x482311 : 0xeaa840 })
-      );
-      loaf.position.y = 0.11;
-      loaf.scale.set(2.4, 0.72, 1.1);
-      g.add(loaf, platter);
+      const breadGeo = getCachedGeo('gb_slice', () => new THREE.BoxGeometry(0.11, 0.055, 0.2));
+      const breadMat = getCachedMat('gb_crust_' + isBurnt, {
+        color: isBurnt ? 0x3b1f10 : 0xd99b38,
+        roughness: isBurnt ? 0.92 : 0.65
+      });
+      const butterGeo = getCachedGeo('gb_butter', () => new THREE.BoxGeometry(0.092, 0.012, 0.165));
+      const butterMat = getCachedMat('gb_butter_' + isBurnt, {
+        color: isBurnt ? 0x4b2e16 : 0xfde047,
+        roughness: isBurnt ? 0.85 : 0.24
+      });
+      const herbGeo = getCachedGeo('gb_herb', () => new THREE.BoxGeometry(0.016, 0.01, 0.016));
+      const herbMat = getCachedMat('gb_herb', { color: 0x4ade80, roughness: 0.7 });
+      for (const [bx, bz, ry] of [
+        [-0.12, -0.01, 0.24],
+        [0, 0.01, 0.16],
+        [0.12, -0.01, 0.28]
+      ] as const) {
+        const slice = new THREE.Mesh(breadGeo, breadMat);
+        slice.position.set(bx, 0.078, bz);
+        slice.rotation.set(0, ry, -0.14);
+        const butter = new THREE.Mesh(butterGeo, butterMat);
+        butter.position.set(bx, 0.107, bz);
+        butter.rotation.set(0, ry, -0.14);
+        const herb = new THREE.Mesh(herbGeo, herbMat);
+        herb.position.set(bx + 0.015, 0.116, bz - 0.02);
+        g.add(slice, butter, herb);
+      }
+      g.add(platter);
       return g;
     }
-    // 2 xiên thịt nướng bóng mật ong kèm ớt chuông/hành xen kẽ
+    // 2 xiên thịt nướng bo tròn bóng mật ong có vệt cháy xém & mè rang
+    const hasSesame = recipe?.station === 'grill' && recipe.sesame;
     for (const sz of [-0.065, 0.065]) {
       const stick = new THREE.Mesh(stickGeo, stickMat);
       stick.rotation.z = Math.PI / 2;
@@ -212,9 +259,19 @@ export function createDish3D(
       g.add(stick);
       for (let i = -1; i <= 1; i++) {
         const chunk = new THREE.Mesh(chunkGeo, meatMat);
+        chunk.scale.set(1.18, 0.84, 0.96);
         chunk.position.set(i * 0.13, 0.095, sz);
         chunk.rotation.set(0.1 * i, 0.15 * i, 0.08);
         g.add(chunk);
+        const sear = new THREE.Mesh(searGeo, searMat);
+        sear.position.set(i * 0.13, 0.142, sz);
+        sear.rotation.y = 0.45;
+        g.add(sear);
+        if (hasSesame && !isBurnt) {
+          const seed = new THREE.Mesh(sesameGeo, sesameMat);
+          seed.position.set(i * 0.13 + 0.02, 0.145, sz + 0.018);
+          g.add(seed);
+        }
       }
       const greenBit = new THREE.Mesh(vegGeo, vegMat);
       greenBit.position.set(0.065, 0.095, sz);
@@ -236,9 +293,18 @@ export function createDish3D(
     );
     paper.position.y = 0.11;
 
-    const crispMat = getCachedMat(isBurnt ? 'f_crisp_burnt' : 'f_crisp_ok', {
-      color: isBurnt ? 0x3f1d0b : 0xd99116,
-      roughness: 0.78
+    const fryCoat = recipe?.station === 'fryer' ? recipe.coat : 'cheese_powder';
+    const fryColor = isBurnt
+      ? 0x3f1d0b
+      : fryCoat === 'cheese_powder'
+        ? 0xf59e0b
+        : fryCoat === 'sweet_chili'
+          ? 0xd9581e
+          : 0xd99116;
+    const fryRough = isBurnt ? 0.9 : fryCoat === 'sweet_chili' ? 0.34 : 0.72;
+    const crispMat = getCachedMat(`f_crisp_${isBurnt}_${fryCoat}`, {
+      color: fryColor,
+      roughness: fryRough
     });
     const pieceGeo = getCachedGeo('f_piece', () => new THREE.DodecahedronGeometry(0.078, 1));
     for (const [px, py, pz, s] of [
@@ -254,6 +320,20 @@ export function createDish3D(
       piece.rotation.y = px * 4;
       piece.position.set(px, py, pz);
       g.add(piece);
+    }
+    if (!isBurnt && fryCoat === 'garlic_chili_salt') {
+      const speckGeo = getCachedGeo('f_herb', () => new THREE.BoxGeometry(0.016, 0.01, 0.016));
+      const speckMat = getCachedMat('f_herb', { color: 0x22c55e, roughness: 0.7 });
+      for (const [hx, hy, hz] of [
+        [-0.09, 0.21, -0.03],
+        [0.03, 0.23, 0.03],
+        [0.11, 0.2, -0.02],
+        [-0.01, 0.26, 0]
+      ] as const) {
+        const sp = new THREE.Mesh(speckGeo, speckMat);
+        sp.position.set(hx, hy, hz);
+        g.add(sp);
+      }
     }
 
     // Chén sốt tương ớt nhỏ đặt góc rổ

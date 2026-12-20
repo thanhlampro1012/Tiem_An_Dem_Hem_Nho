@@ -28,8 +28,11 @@ export interface EnvironmentFxUpdateArgs {
   progress01: number;
   save: SaveDataV1;
   isStorm: boolean;
+  isFestivalGlow?: boolean;
   isPaused: boolean;
   panFromX: (x: number) => number;
+  renderer?: THREE.WebGLRenderer;
+  bloomPass?: { strength: number };
 }
 
 /**
@@ -45,6 +48,7 @@ export class EnvironmentFx3D {
   private readonly audio: ProceduralAsmrAudio;
   private readonly neonPuddles: THREE.Mesh[];
   private readonly fairyBulbs: THREE.Mesh[];
+  private readonly fairyBulbMat: THREE.MeshBasicMaterial;
   private readonly volumetricCones: THREE.Mesh[];
   private readonly acFanBlades: THREE.Group[];
   private readonly alleyWalkers: AlleyWalker3D[];
@@ -66,6 +70,7 @@ export class EnvironmentFx3D {
   private readonly targetLanternColor = new THREE.Color(0xf59e0b);
   private readonly targetNeonRColor = new THREE.Color(0xfb7185);
   private readonly targetAmbSkyColor = new THREE.Color(0x88b4e8);
+  private readonly targetBulbColor = new THREE.Color(1.9, 1.55, 0.95);
 
   private steamCursor = 0;
   private sparkCursor = 0;
@@ -95,6 +100,7 @@ export class EnvironmentFx3D {
     this.audio = audio;
     this.neonPuddles = world.neonPuddles;
     this.fairyBulbs = world.fairyBulbs;
+    this.fairyBulbMat = world.fairyBulbMat;
     this.volumetricCones = world.volumetricCones;
     this.acFanBlades = world.acFanBlades;
     this.alleyWalkers = world.alleyWalkers;
@@ -276,6 +282,7 @@ export class EnvironmentFx3D {
 
   public update(args: EnvironmentFxUpdateArgs): void {
     const { dt, timeSec, progress01, save, isStorm, isPaused, panFromX } = args;
+    const festival = Boolean(args.isFestivalGlow);
     const prog = Math.max(0, Math.min(1, progress01));
 
     // Chuyển màu bầu trời, sương mù & ánh đèn theo giờ ca đêm + Chủ Đề Quán (bistroTheme)
@@ -291,20 +298,29 @@ export class EnvironmentFx3D {
       this.targetSkyColor.setRGB(0.045 + k * 0.042, 0.066 + k * 0.062, 0.135 + k * 0.085);
       this.targetKeyColor.setRGB(0.95 + k * 0.03, 0.9 + k * 0.04, 0.78 + k * 0.12);
     }
+    let targetFogDensity = 0.0185;
+    let targetExposure = 1.12;
     if (save.bistroTheme === 'crimson_festival') {
       this.targetLanternColor.setHex(0xef4444);
       this.targetNeonRColor.setHex(0xf97316);
       this.targetAmbSkyColor.setHex(0xd49a7c);
+      this.targetBulbColor.setRGB(2.15, 1.12, 0.78);
+      targetFogDensity = 0.016;
+      targetExposure = 1.17;
     } else if (save.bistroTheme === 'indigo_rain') {
       this.targetSkyColor.multiplyScalar(0.82);
       this.targetSkyColor.b = Math.min(1, this.targetSkyColor.b + 0.09);
       this.targetLanternColor.setHex(0x60a5fa);
       this.targetNeonRColor.setHex(0xa855f7);
       this.targetAmbSkyColor.setHex(0x7c9ae8);
+      this.targetBulbColor.setRGB(1.18, 1.58, 2.25);
+      targetFogDensity = 0.0225;
+      targetExposure = 1.06;
     } else {
-      this.targetLanternColor.setHex(0xf59e0b);
+      this.targetLanternColor.setHex(festival ? 0xfbbf24 : 0xf59e0b);
       this.targetNeonRColor.setHex(0xfb7185);
       this.targetAmbSkyColor.setHex(0x88b4e8);
+      this.targetBulbColor.setRGB(1.9, 1.55, 0.95);
     }
     const bgCol = this.scene.background as THREE.Color;
     const lerpRate = Math.min(1, dt * 1.8);
@@ -314,8 +330,17 @@ export class EnvironmentFx3D {
     this.lights.lanternLightR.color.lerp(this.targetLanternColor, lerpRate);
     this.lights.alleyNeonLightR.color.lerp(this.targetNeonRColor, lerpRate);
     this.lights.ambientLight.color.lerp(this.targetAmbSkyColor, lerpRate);
+    this.fairyBulbMat.color.lerp(this.targetBulbColor, lerpRate);
     if (this.scene.fog instanceof THREE.FogExp2) {
       this.scene.fog.color.copy(bgCol);
+      this.scene.fog.density += (targetFogDensity - this.scene.fog.density) * lerpRate;
+    }
+    if (args.renderer) {
+      args.renderer.toneMappingExposure += (targetExposure - args.renderer.toneMappingExposure) * lerpRate;
+    }
+    if (args.bloomPass && save.perfPreset !== 'low') {
+      const baseBloom = save.perfPreset === 'high' ? 0.36 : 0.24;
+      args.bloomPass.strength = baseBloom + (festival || save.bistroTheme === 'crimson_festival' ? 0.08 : 0);
     }
 
     // Đồng hồ treo tường 3D chạy kim giờ & kim phút thật
@@ -324,13 +349,18 @@ export class EnvironmentFx3D {
     this.clockMinuteHand.rotation.z = -(shiftMinutes % 60) * ((Math.PI * 2) / 60);
 
     this.lights.grillLight.intensity = 2.4 + Math.sin(timeSec * 7.8) * 0.45;
-    this.lights.lanternLightL.intensity = 3.3 + Math.sin(timeSec * 2.0) * 0.25;
-    this.lights.lanternLightR.intensity = 3.3 + Math.sin(timeSec * 2.0 + 1.3) * 0.25;
+    const lanternBase = festival ? 4.65 : 3.3;
+    const lanternFreq = festival ? 2.8 : 2.0;
+    const lanternAmp = festival ? 0.4 : 0.25;
+    this.lights.lanternLightL.intensity = lanternBase + Math.sin(timeSec * lanternFreq) * lanternAmp;
+    this.lights.lanternLightR.intensity = lanternBase + Math.sin(timeSec * lanternFreq + 1.3) * lanternAmp;
 
     if (save.perfPreset !== 'low') {
       for (let i = 0; i < this.fairyBulbs.length; i++) {
         const bulb = this.fairyBulbs[i]!;
-        bulb.scale.setScalar(0.9 + Math.sin(timeSec * 2.8 + i * 0.85) * 0.14);
+        const bulbBase = festival ? 1.05 : 0.9;
+        const bulbAmp = festival ? 0.2 : 0.14;
+        bulb.scale.setScalar(bulbBase + Math.sin(timeSec * 2.8 + i * 0.85) * bulbAmp);
       }
       for (const ac of this.acFanBlades) {
         ac.rotation.x += dt * 6.0;

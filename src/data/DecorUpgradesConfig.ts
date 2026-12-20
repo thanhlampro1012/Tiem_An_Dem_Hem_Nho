@@ -5,10 +5,22 @@ import type { DecorUpgradeDef } from '../types/game.ts';
  * Đổi DEV_SANDBOX_ENABLED thành false khi xuất bản LIVE chính thức để ẩn nút thử nghiệm
  * và khóa hoàn toàn chế độ Sandbox nhằm bảo toàn trải nghiệm cày cuốc chuẩn.
  */
-export const DEV_SANDBOX_ENABLED = true;
+export const DEV_SANDBOX_ENABLED = false;
 export const DEV_SANDBOX_TOGGLE_VISIBLE = DEV_SANDBOX_ENABLED;
 export const SANDBOX_REWARD_UNLOCK_LEVEL = 12;
-export const HELPER_UPGRADE_COSTS: readonly number[] = [180, 340, 560];
+export const HELPER_UPGRADE_COSTS: readonly number[] = [220, 420, 720];
+export const ALLEY_FEAST_COST = 350;
+
+export function isLocalDevOrigin(): boolean {
+  if (typeof window === 'undefined' || !window.location) return false;
+  const proto = window.location.protocol;
+  const host = window.location.hostname;
+  return proto === 'file:' || host === 'localhost' || host === '127.0.0.1' || host === '';
+}
+
+export function isSandboxToggleAvailable(level: number): boolean {
+  return DEV_SANDBOX_ENABLED || isLocalDevOrigin() || level >= SANDBOX_REWARD_UNLOCK_LEVEL;
+}
 
 /**
  * Bật kết xuất trực tiếp bộ 55 ảnh .webp Bán tả thực phân lớp trong public/assets/;
@@ -123,20 +135,20 @@ export const DECOR_UPGRADES_CONFIG: readonly DecorUpgradeDef[] = [
     name: 'Chậu Bonsai Tùng La Hán',
     category: 'decor',
     assetKey: 'decor_bonsai_pine',
-    cost: 310,
+    cost: 380,
     unlockLevel: 7,
-    tipBonusPct: 15,
+    tipBonusPct: 12,
     patienceBonusPct: 8,
     goldenZoneBonus: 0,
     autoLiftFryer: false,
-    description: 'Điểm mảng xanh thanh tịnh trên góc quầy gỗ tuyết tùng (+15% Tiền Tip).'
+    description: 'Điểm mảng xanh thanh tịnh trên góc quầy gỗ tuyết tùng (+12% Tiền Tip).'
   },
   {
     id: 'smart_fryer_timer',
     name: 'Giỏ Chiên Tự Nảy Chống Cháy',
     category: 'equipment',
     assetKey: 'decor_brass_fan',
-    cost: 380,
+    cost: 480,
     unlockLevel: 8,
     tipBonusPct: 5,
     patienceBonusPct: 0,
@@ -149,12 +161,12 @@ export const DECOR_UPGRADES_CONFIG: readonly DecorUpgradeDef[] = [
     name: 'Mèo Thần Tài Vẫy Tay Gốm Sứ',
     category: 'decor',
     assetKey: 'decor_lucky_cat',
-    cost: 520,
+    cost: 680,
     unlockLevel: 10,
-    tipBonusPct: 22,
+    tipBonusPct: 18,
     patienceBonusPct: 10,
     goldenZoneBonus: 0,
     autoLiftFryer: false,
-    description: 'Linh vật may mắn thu hút khách gọi Combo lớn và hào phóng tiền Tip (+22% Tip).'
+    description: 'Linh vật may mắn thu hút khách gọi Combo lớn và hào phóng tiền Tip (+18% Tip).'
   }
 ];

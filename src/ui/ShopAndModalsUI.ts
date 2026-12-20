@@ -1,6 +1,6 @@
 import { INGREDIENT_ASSET_KEYS, createAssetThumbImg } from '../data/AssetManifest.ts';
 import { CUSTOMERS_STORY_CONFIG } from '../data/CustomersStoryConfig.ts';
-import { DECOR_UPGRADES_CONFIG, HELPER_UPGRADE_COSTS } from '../data/DecorUpgradesConfig.ts';
+import { ALLEY_FEAST_COST, DECOR_UPGRADES_CONFIG, HELPER_UPGRADE_COSTS } from '../data/DecorUpgradesConfig.ts';
 import { t } from '../data/I18n.ts';
 import {
   DRINK_LIQUIDS,
@@ -23,9 +23,12 @@ export interface ShopModalRenderDeps {
   achHeadingEl: HTMLElement | null;
   achListEl: HTMLElement | null;
   helperBoxEl?: HTMLElement | null;
+  feastBoxEl?: HTMLElement | null;
+  alleyFeastActive?: boolean;
   catalogListEl?: HTMLElement | null;
   onBuyUpgrade: (upgradeId: string, upgradeName: string, cost: number) => void;
   onBuyHelperUpgrade?: (cost: number, nextLevel: number) => void;
+  onActivateAlleyFeast?: (cost: number) => void;
   onInsufficientCoins: () => void;
 }
 
@@ -148,6 +151,53 @@ export function renderMenuCatalog(containerEl: HTMLElement, lang: LanguageId): v
   }
 }
 
+export function renderAlleyFeastCard(
+  boxEl: HTMLElement,
+  save: SaveDataV1,
+  active: boolean,
+  onActivate: (cost: number) => void,
+  onInsufficientCoins: () => void
+): void {
+  boxEl.innerHTML = '';
+  const unlocked = save.ownedUpgrades.length >= 4 || save.level >= 8 || save.sandboxUnlockAll;
+  const card = document.createElement('div');
+  card.className = 'helper-upgrade-card';
+
+  const info = document.createElement('div');
+  const titleEl = document.createElement('strong');
+  titleEl.textContent = t(save.language, 'feast_title');
+  const descEl = document.createElement('p');
+  descEl.textContent = t(save.language, 'feast_desc');
+  info.appendChild(titleEl);
+  info.appendChild(descEl);
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'shop-buy-btn';
+  if (active) {
+    btn.textContent = t(save.language, 'feast_active');
+    btn.className += ' owned';
+    btn.disabled = true;
+  } else if (!unlocked) {
+    btn.textContent = t(save.language, 'feast_locked');
+    btn.disabled = true;
+  } else {
+    btn.textContent = save.language === 'en' ? `Host ${ALLEY_FEAST_COST}` : `Mở tiệc ${ALLEY_FEAST_COST} Xu`;
+    if (save.coins < ALLEY_FEAST_COST) btn.className += ' unaffordable';
+    btn.addEventListener('click', () => {
+      if (save.coins < ALLEY_FEAST_COST) {
+        onInsufficientCoins();
+        return;
+      }
+      onActivate(ALLEY_FEAST_COST);
+    });
+  }
+
+  card.appendChild(info);
+  card.appendChild(btn);
+  boxEl.appendChild(card);
+}
+
 export function renderShopModalContent(deps: ShopModalRenderDeps): void {
   const {
     save,
@@ -156,9 +206,12 @@ export function renderShopModalContent(deps: ShopModalRenderDeps): void {
     achHeadingEl,
     achListEl,
     helperBoxEl,
+    feastBoxEl,
+    alleyFeastActive,
     catalogListEl,
     onBuyUpgrade,
     onBuyHelperUpgrade,
+    onActivateAlleyFeast,
     onInsufficientCoins
   } = deps;
 
@@ -319,6 +372,9 @@ export function renderShopModalContent(deps: ShopModalRenderDeps): void {
   if (helperBoxEl && onBuyHelperUpgrade) {
     renderHelperUpgradeCard(helperBoxEl, save, onBuyHelperUpgrade, onInsufficientCoins);
   }
+  if (feastBoxEl && onActivateAlleyFeast) {
+    renderAlleyFeastCard(feastBoxEl, save, Boolean(alleyFeastActive), onActivateAlleyFeast, onInsufficientCoins);
+  }
   if (catalogListEl) {
     renderMenuCatalog(catalogListEl, save.language);
   }
@@ -332,12 +388,16 @@ export interface ShiftSummaryStatsDeps {
   bestStreak: number;
   comboBonusInShift: number;
   bestShiftCoins: number;
+  isEndless?: boolean;
 }
 
 export function renderShiftSummaryStats(statsGrid: HTMLElement, deps: ShiftSummaryStatsDeps): void {
   statsGrid.innerHTML = '';
+  const servedLabel = deps.isEndless
+    ? `${deps.servedPassInShift} lượt (Vô tận · ${deps.perfectInShift} hoàn hảo)`
+    : `${deps.servedPassInShift}/${deps.ordersPerShift} lượt (${deps.perfectInShift} hoàn hảo)`;
   const statCards: readonly [string, string][] = [
-    ['Khách hài lòng', `${deps.servedPassInShift}/${deps.ordersPerShift} lượt (${deps.perfectInShift} hoàn hảo)`],
+    ['Khách hài lòng', servedLabel],
     ['Tip & Chuỗi nóng', `+${deps.tipsInShift} Xu (Chuỗi max: x${deps.bestStreak})`],
     ['Thưởng Combo & VIP', `+${deps.comboBonusInShift} Xu`],
     ['Kỷ lục doanh thu ca', `${deps.bestShiftCoins} Xu`]

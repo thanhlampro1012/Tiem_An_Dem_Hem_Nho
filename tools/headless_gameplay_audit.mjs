@@ -507,6 +507,19 @@ function runHeadlessAudit() {
   assert.equal(dirtyP4.radioChannel, 'rain_night');
   assert.equal(dirtyP4.bistroTheme, 'warm_alley');
   assert.equal(dirtyP4.language, 'vi');
+  assert.equal(dirtyP4.manualRecipeMode, false);
+
+  const manualSave = sanitizeSaveData({ ...createDefaultSave(), manualRecipeMode: true });
+  const manualRestored = importSaveCode(exportSaveCode(manualSave));
+  assert.ok(manualRestored !== null && manualRestored.manualRecipeMode === true, 'Mã lưu MAB1 phải bảo toàn manualRecipeMode');
+
+  let biasCombos = 0;
+  let normalCombos = 0;
+  for (let i = 0; i < 200; i++) {
+    if (generateCustomerOrder(8, false, [], rng, undefined, false, true).isCombo) biasCombos++;
+    if (generateCustomerOrder(8, false, [], rng, undefined, false, false).isCombo) normalCombos++;
+  }
+  assert.ok(biasCombos > 140 && biasCombos > normalCombos, `comboBias phải tăng mạnh tỷ lệ Combo (got ${biasCombos} vs ${normalCombos})`);
 
   console.log(
     `[OK] Headless Gameplay Audit PASSED: 1500 orders, 194 layered variants, Lv4@${ordersToLv4} orders, Lv8@${ordersToLv8} orders, Lv12@${ordersToLv12} orders, Phases1-4+VIP+Quests+Achievements+LowEnd+Zen+Save+AssetLoader 100%.`

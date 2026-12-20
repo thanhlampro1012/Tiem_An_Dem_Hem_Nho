@@ -81,7 +81,8 @@ export function createDefaultSave(): SaveDataV1 {
     endlessBestCoins: 0,
     radioChannel: 'rain_night',
     bistroTheme: 'warm_alley',
-    language: 'vi'
+    language: 'vi',
+    manualRecipeMode: false
   };
   return {
     ...base,
@@ -197,6 +198,7 @@ export function sanitizeSaveData(raw: unknown): SaveDataV1 {
       : 'warm_alley';
   const rawLang = obj['language'];
   const language: LanguageId = rawLang === 'en' ? 'en' : 'vi';
+  const manualRecipeMode = typeof obj['manualRecipeMode'] === 'boolean' ? obj['manualRecipeMode'] : false;
 
   const cleanBase: Omit<SaveDataV1, 'checksum'> = {
     version: 1,
@@ -232,7 +234,8 @@ export function sanitizeSaveData(raw: unknown): SaveDataV1 {
     endlessBestCoins,
     radioChannel,
     bistroTheme,
-    language
+    language,
+    manualRecipeMode
   };
 
   return {
@@ -335,6 +338,28 @@ export function importSaveCode(code: string): SaveDataV1 | null {
   return verifySaveJsonString(jsonStr);
 }
 
+export function detectRecommendedDevicePreset(): {
+  perfPreset: PerfPresetId;
+  fpsCap: 30 | 60;
+  dprCap: number;
+  shadows3d: boolean;
+  weatherFx: boolean;
+} {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') {
+    return { perfPreset: 'balanced', fpsCap: 60, dprCap: 1.5, shadows3d: true, weatherFx: true };
+  }
+  const cores = typeof navigator.hardwareConcurrency === 'number' ? navigator.hardwareConcurrency : 4;
+  const mem = (navigator as unknown as { deviceMemory?: number }).deviceMemory ?? 8;
+  const isTouch = (navigator.maxTouchPoints ?? 0) > 0 && Math.min(window.innerWidth, window.innerHeight) <= 900;
+  if (cores <= 2 || mem <= 2 || (isTouch && (cores <= 4 || mem <= 4))) {
+    return { perfPreset: 'low', fpsCap: 30, dprCap: 1, shadows3d: false, weatherFx: false };
+  }
+  if (isTouch) {
+    return { perfPreset: 'balanced', fpsCap: 60, dprCap: 1, shadows3d: true, weatherFx: true };
+  }
+  return { perfPreset: 'balanced', fpsCap: 60, dprCap: 1.5, shadows3d: true, weatherFx: true };
+}
+
 export class SaveManager {
   private storage: StorageLike | null;
 
@@ -369,16 +394,22 @@ export class SaveManager {
     if (!this.storage) {
       return createDefaultSave();
     }
-    const primary = this.tryParseAndVerify(this.safeGetItem(SAVE_STORAGE_KEY));
+    const rawMain = this.safeGetItem(SAVE_STORAGE_KEY);
+    const primary = this.tryParseAndVerify(rawMain);
     if (primary) {
       return primary;
     }
-    const backup = this.tryParseAndVerify(this.safeGetItem(SAVE_BACKUP_KEY));
+    const rawBackup = this.safeGetItem(SAVE_BACKUP_KEY);
+    const backup = this.tryParseAndVerify(rawBackup);
     if (backup) {
       this.save(backup);
       return backup;
     }
-    const fresh = createDefaultSave();
+    const base = createDefaultSave();
+    const fresh =
+      rawMain === null && rawBackup === null
+        ? sanitizeSaveData({ ...base, ...detectRecommendedDevicePreset() })
+        : base;
     this.save(fresh);
     return fresh;
   }

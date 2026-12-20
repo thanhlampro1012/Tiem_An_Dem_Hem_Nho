@@ -578,6 +578,7 @@ body.low-end-mode #customer-whisper-bar,
   border-color: var(--brass);
 }
 .quick-station-btn.locked {
+  display: none;
   opacity: 0.48;
   color: #94a3b8;
 }
@@ -774,6 +775,12 @@ body.counter-mode .bottom-hud {
 .toss-dish-btn:disabled {
   opacity: 0.35;
   cursor: default;
+}
+.toss-dish-btn.urgent {
+  border-color: #f87171;
+  background: rgba(153, 27, 27, 0.92);
+  color: #fff;
+  box-shadow: 0 0 0 1px rgba(248, 113, 113, 0.45);
 }
 
 /* Giao diện xoay ngang điện thoại thấp (667x375, 844x390) */
@@ -1453,6 +1460,7 @@ body.photo-mode #fps-reticle-prompt {
   .bottom-hud { padding: 0 14px 10px; }
   .action-dock { padding: 6px 8px; }
   body:not(.overview-mode) #btn-dash { min-height: 44px; }
+  body.overview-mode #btn-dash { display: none; }
 }
 
 body.counter-mode #quick-recipe-strip {
@@ -1677,6 +1685,30 @@ body.counter-mode .bottom-hud { visibility: hidden; }
 .menu-catalog-item small {
   color: var(--ink-muted);
   font-size: 10.5px;
+}
+.advanced-perf-details {
+  margin-top: 8px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+  padding: 6px 10px 10px;
+  background: rgba(14, 11, 10, 0.52);
+}
+.advanced-perf-details > summary {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-muted);
+  cursor: pointer;
+  padding: 6px 0;
+  min-height: 36px;
+}
+.advanced-perf-details[open] > summary {
+  color: var(--brass-soft);
+  margin-bottom: 6px;
+}
+@media (max-width: 480px) {
+  .hud-ledger { font-size: 11px; gap: 7px; padding: 6px 9px; }
+  .order-tickets-rail { max-width: 52vw; }
+  .hud-btn { padding: 6px 9px; font-size: 11.5px; min-height: 44px; min-width: 44px; }
 }
 .hud-btn.hidden,
 .hidden {

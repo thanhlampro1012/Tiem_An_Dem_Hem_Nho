@@ -93,12 +93,16 @@ function completePrepDish3D(
   st: StationRuntimeState,
   save: SaveDataV1
 ): void {
-  st.pendingFinish = false;
   if (ctx.getHeldCount() >= ctx.getMaxCarry()) {
-    ctx.callbacks.onToast('Khay trên tay đã đầy — giao bớt món rồi lấy nhé.');
+    st.pendingFinish = true;
+    if (ctx.getHeatHintCooldown() === 0) {
+      ctx.setHeatHintCooldown(1.5);
+      ctx.callbacks.onToast('Khay trên tay đã đầy — giao bớt món rồi lấy nhé.');
+    }
     ctx.emitCounterPrepState();
     return;
   }
+  st.pendingFinish = false;
   const finished: HeldDishItem = {
     station: st.id,
     dishLabel: st.cookingDishLabel,
@@ -254,6 +258,8 @@ export function triggerCounterStep3D(
   if (!st.cooking) {
     st.cooking = true;
     st.progress = 0;
+    st.sideAHeat = 0;
+    st.sideBHeat = 0;
     st.flipped = false;
     st.flipAnimT = 0;
     st.goldenNotified = false;
@@ -277,17 +283,28 @@ export function triggerCounterStep3D(
   if (
     st.id === 'grill' &&
     !st.flipped &&
-    (action === 'flip' || (st.progress >= 20 && st.progress < 72))
+    (action === 'flip' || st.sideAHeat >= 20)
   ) {
+    const sideAEval = evaluateHeatQuality(st.sideAHeat, 68, 88, bonuses.goldenZoneBonus);
     st.flipped = true;
     st.flipAnimT = 1.0;
+    st.goldenNotified = false;
+    st.progress = st.sideBHeat;
     st.scoopKind = 'brush';
     st.scoopT = 0.01;
     ctx.setFoodBounceTimer(0.3);
     ctx.fpRig.triggerSwing();
     ctx.audio.playSauceBrush(pan);
     ctx.spawnSparkBurst(st.pos.x, 1.5, st.pos.z, 7, 0xfbbf24);
-    ctx.spawnFloatingPopupAt(st.pos, 'Đã lật mặt', '#fde68a');
+    const flipMsg =
+      sideAEval.status === 'golden'
+        ? 'Mặt 1 vàng giòn!'
+        : sideAEval.status === 'burnt'
+          ? 'Mặt 1 hơi cháy!'
+          : `Đã lật (Mặt 1 ${Math.round(st.sideAHeat)}%)`;
+    const flipColor =
+      sideAEval.status === 'golden' ? '#86efac' : sideAEval.status === 'burnt' ? '#fca5a5' : '#fde68a';
+    ctx.spawnFloatingPopupAt(st.pos, flipMsg, flipColor);
     ctx.platform.triggerHaptic('medium');
     ctx.emitCounterPrepState();
     return;
@@ -295,29 +312,52 @@ export function triggerCounterStep3D(
 
   const idealMin = st.id === 'grill' ? 68 : 70;
   const idealMax = st.id === 'grill' ? 88 : 90;
+  const isGrill = st.id === 'grill';
+  const sideAEval = isGrill ? evaluateHeatQuality(st.sideAHeat, idealMin, idealMax, bonuses.goldenZoneBonus) : null;
+  const sideBEval = isGrill ? evaluateHeatQuality(st.sideBHeat, idealMin, idealMax, bonuses.goldenZoneBonus) : null;
   const heatEval = evaluateHeatQuality(st.progress, idealMin, idealMax, bonuses.goldenZoneBonus);
-  const canGrab = heatEval.status === 'golden' || heatEval.status === 'burnt' || st.autoHeld || st.progress >= 55;
+  const canGrab = isGrill
+    ? (st.flipped && (sideBEval!.status === 'golden' || sideBEval!.status === 'burnt' || st.sideBHeat >= 55)) ||
+      (!st.flipped && sideAEval!.status === 'burnt')
+    : heatEval.status === 'golden' || heatEval.status === 'burnt' || st.autoHeld || st.progress >= 55;
   if (!canGrab && ctx.getHeatHintCooldown() === 0) {
     ctx.setHeatHintCooldown(1.2);
-    ctx.callbacks.onToast(st.id === 'grill' && !st.flipped
-      ? 'Chờ mặt dưới se lại rồi lật ở 20–71%.'
-      : 'Chờ thêm chút, nghe tiếng chuông rồi lấy món.');
+    ctx.callbacks.onToast(
+      isGrill && !st.flipped
+        ? 'Nướng mặt 1 tới vùng vàng rồi lật nhé.'
+        : isGrill
+          ? 'Chờ mặt 2 chín vàng rồi gắp nhé.'
+          : 'Chờ thêm chút, nghe tiếng chuông rồi lấy món.'
+    );
   }
   if (canGrab && ctx.getHeldCount() >= ctx.getMaxCarry()) {
     ctx.callbacks.onToast('Khay đầy rồi, giao bớt món nhé.');
     return;
   }
   if (canGrab) {
+    const isGolden = isGrill
+      ? sideAEval!.status === 'golden' && sideBEval!.status === 'golden'
+      : heatEval.status === 'golden';
+    const isBurnt = isGrill
+      ? sideAEval!.status === 'burnt' || sideBEval!.status === 'burnt'
+      : heatEval.status === 'burnt';
     const finished: HeldDishItem = {
       station: st.id,
       dishLabel: st.cookingDishLabel,
-      prepared: finishRecipe(st.recipe, st.progress, st.flipped),
-      isGolden: heatEval.status === 'golden' && (st.id !== 'grill' || st.flipped),
-      isBurnt: heatEval.status === 'burnt',
+      prepared: finishRecipe(
+        st.recipe,
+        isGrill ? st.sideAHeat : st.progress,
+        st.flipped,
+        isGrill ? st.sideBHeat : undefined
+      ),
+      isGolden,
+      isBurnt,
       variantColor: st.cookingColor
     };
     st.cooking = false;
     st.progress = 0;
+    st.sideAHeat = 0;
+    st.sideBHeat = 0;
     st.flipped = false;
     st.autoHeld = false;
     if (st.id === 'grill' && !save.zenMode) {
@@ -325,8 +365,8 @@ export function triggerCounterStep3D(
     }
     ctx.fpRig.triggerSwing();
     clearGroup(st.rig.activeFoodAnchor);
-    ctx.audio.playTapPlop(heatEval.status === 'burnt' ? 220 : 720, pan);
-    ctx.platform.triggerHaptic(heatEval.status === 'golden' ? 'success' : 'light');
+    ctx.audio.playTapPlop(isBurnt ? 220 : 720, pan);
+    ctx.platform.triggerHaptic(isGolden ? 'success' : 'light');
     ctx.deliverOrCarryFinishedDish(st, finished);
     ctx.exitCounterMode();
   }
@@ -476,8 +516,14 @@ export function updateStations3D(ctx: StationSystemContext, dt: number, save: Sa
           advancePrepStep3D(ctx, st, panFromX(st.pos.x));
         }
       }
-    } else if (!isHeatStation && st.cooking && st.prepStep > 0 && st.prepStep < 3 && !st.pendingFinish) {
-      advancePrepStep3D(ctx, st, panFromX(st.pos.x));
+    } else if (!isHeatStation && st.cooking) {
+      if (st.pendingFinish) {
+        if (ctx.getHeldCount() < ctx.getMaxCarry()) {
+          completePrepDish3D(ctx, st, save);
+        }
+      } else if (st.prepStep > 0 && st.prepStep < 3) {
+        advancePrepStep3D(ctx, st, panFromX(st.pos.x));
+      }
     }
 
     if (!isHeatStation) {
@@ -490,7 +536,13 @@ export function updateStations3D(ctx: StationSystemContext, dt: number, save: Sa
 
       if (st.cooking) {
         if (st.id === 'grill') {
-          st.progress = stepGrillHeat(st.progress, dt, 14);
+          if (!st.flipped) {
+            st.sideAHeat = stepGrillHeat(st.sideAHeat, dt, 18);
+            st.progress = st.sideAHeat;
+          } else {
+            st.sideBHeat = stepGrillHeat(st.sideBHeat, dt, 18);
+            st.progress = st.sideBHeat;
+          }
         } else if (!st.autoHeld) {
           const res = stepFryerHeat(st.progress, dt, bonuses.autoLiftFryer, 15.5);
           st.progress = res.nextHeat;
@@ -502,18 +554,23 @@ export function updateStations3D(ctx: StationSystemContext, dt: number, save: Sa
         }
 
         const heatEval = evaluateHeatQuality(st.progress, idealMin, idealMax, bonuses.goldenZoneBonus);
+        const anyBurnt =
+          st.id === 'grill'
+            ? evaluateHeatQuality(st.sideAHeat, idealMin, idealMax, bonuses.goldenZoneBonus).status === 'burnt' ||
+              evaluateHeatQuality(st.sideBHeat, idealMin, idealMax, bonuses.goldenZoneBonus).status === 'burnt'
+            : heatEval.status === 'burnt';
         if (!st.goldenNotified && heatEval.status === 'golden') {
           st.goldenNotified = true;
           ctx.audio.playGoldenDing(panFromX(st.pos.x));
           ctx.spawnSparkBurst(st.pos.x, 1.5, st.pos.z, 6, 0x86efac);
         }
-        if (!st.burntVisualApplied && heatEval.status === 'burnt') {
+        if (!st.burntVisualApplied && anyBurnt) {
           st.burntVisualApplied = true;
           clearGroup(st.rig.activeFoodAnchor);
           st.rig.activeFoodAnchor.add(createDish3D(st.id, ctx.pbr, 0x3f1d0b, true, 3, st.recipe));
         }
         if (Math.random() < dt * 4.5) {
-          ctx.spawnSteamPuff(st.pos.x, 1.52, st.pos.z, heatEval.status === 'burnt');
+          ctx.spawnSteamPuff(st.pos.x, 1.52, st.pos.z, anyBurnt);
         }
 
         if (st.rig.oilFoamMesh) {
@@ -589,19 +646,20 @@ export function buildCounterPrepState3D(ctx: StationSystemContext): CounterPrepS
   const isGrill = st.id === 'grill';
   let primaryLabel = isGrill ? 'Đặt lên vỉ' : 'Nhúng giỏ chiên';
   let hint = isGrill
-    ? 'Lật ở 20–71%, chờ chuông rồi gắp.'
+    ? 'Nướng mặt 1 tới vùng vàng (68–88%), lật rồi nướng mặt 2.'
     : 'Chờ chuông rồi nhấc giỏ. Bạn có thể rời bếp để giao món.';
   if (st.cooking) {
-    if (isGrill && !st.flipped && st.progress < 72) {
-      primaryLabel = `Lật mặt (${pct}%)`;
+    if (isGrill && !st.flipped) {
+      primaryLabel = heatEval.status === 'golden' ? `Lật mặt vàng (${pct}%)` : `Lật mặt 1 (${pct}%)`;
+      hint = heatEval.status === 'golden' ? 'Mặt 1 vàng giòn rồi — lật ngay!' : 'Chờ mặt 1 tới vùng vàng rồi lật nhé.';
     } else if (heatEval.status === 'golden') {
-      primaryLabel = isGrill ? `Gắp vàng giòn (${pct}%)` : `Vớt vàng giòn (${pct}%)`;
+      primaryLabel = isGrill ? `Gắp mặt 2 (${pct}%)` : `Vớt vàng giòn (${pct}%)`;
       hint = 'Vừa chín tới, gắp ngay!';
     } else if (heatEval.status === 'burnt') {
       primaryLabel = `Lấy ra ngay (${pct}%)`;
       hint = 'Hơi quá lửa — nhớ bỏ thùng rác nếu cháy!';
     } else {
-      primaryLabel = `Đang chín (${pct}%)`;
+      primaryLabel = isGrill ? `Mặt 2 đang chín (${pct}%)` : `Đang chín (${pct}%)`;
     }
   }
   const label = st.cooking ? st.cookingDishLabel : ctx.getRequestedDishVisual(st.id).label;

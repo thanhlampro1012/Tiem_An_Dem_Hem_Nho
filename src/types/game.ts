@@ -208,5 +208,6 @@ export interface SaveDataV1 {
   radioChannel: RadioChannelId;
   bistroTheme: BistroThemeId;
   language: LanguageId;
+  manualRecipeMode: boolean;
   checksum: number;
 }

@@ -110,9 +110,22 @@ export class WorldOverlay3D {
           const gWidth = Math.min(100 - gLeft, Math.round(idealMax - idealMin + goldenZoneBonus));
           const q = evaluateHeatQuality(st.progress, idealMin, idealMax, goldenZoneBonus);
           cls += ` ${q.status}`;
+          const sideTag = st.flipped ? 'Mặt 2' : 'Mặt 1';
           const labelText =
-            q.status === 'golden' ? `Lấy ngay · ${pct}%` : q.status === 'burnt' ? `Quá lửa · ${pct}%` : `${pct}%`;
-          sig = `heat_${q.status}_${pct}_${gLeft}_${gWidth}`;
+            st.id === 'grill'
+              ? q.status === 'burnt'
+                ? `Quá lửa · ${pct}%`
+                : !st.flipped && q.status === 'golden'
+                  ? `Lật ngay · ${pct}%`
+                  : st.flipped && q.status === 'golden'
+                    ? `Gắp ngay · ${pct}%`
+                    : `${sideTag} · ${pct}%`
+              : q.status === 'golden'
+                ? `Lấy ngay · ${pct}%`
+                : q.status === 'burnt'
+                  ? `Quá lửa · ${pct}%`
+                  : `${pct}%`;
+          sig = `heat_${q.status}_${pct}_${gLeft}_${gWidth}_${st.flipped ? 1 : 0}`;
           html =
             `<span class="wl-icon">${STATION_SVGS[st.id]}</span><span>${labelText}</span>` +
             `<span class="wl-bar"><span class="wl-golden-zone" style="left:${gLeft}%;width:${gWidth}%"></span><span class="wl-bar-fill" style="width:${pct}%"></span></span>`;

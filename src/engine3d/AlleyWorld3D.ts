@@ -18,6 +18,7 @@ export interface AlleyEnvironment3D {
   rightWallGroup: THREE.Group;
   neonPuddles: THREE.Mesh[];
   fairyBulbs: THREE.Mesh[];
+  fairyBulbMat: THREE.MeshBasicMaterial;
   volumetricCones: THREE.Mesh[];
   acFanBlades: THREE.Group[];
   alleyWalkers: AlleyWalker3D[];
@@ -636,13 +637,18 @@ export function createAlleyWorld3D(pbr: BistroPBRBundle): AlleyEnvironment3D {
     new THREE.MeshStandardMaterial({ color: 0xf6eedc, roughness: 0.55 })
   );
   clockFace.position.z = -0.01;
+  const tickInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.018, 0.05, 0.01), pbr.castIronMat, 12);
+  const tickObj = new THREE.Object3D();
   for (let h = 0; h < 12; h++) {
     const a = (h * Math.PI * 2) / 12;
-    const tick = new THREE.Mesh(new THREE.BoxGeometry(0.018, h % 3 === 0 ? 0.065 : 0.035, 0.01), pbr.castIronMat);
-    tick.position.set(Math.sin(a) * 0.29, Math.cos(a) * 0.29, 0.008);
-    tick.rotation.z = -a;
-    clockGroup.add(tick);
+    tickObj.position.set(Math.sin(a) * 0.29, Math.cos(a) * 0.29, 0.008);
+    tickObj.rotation.set(0, 0, -a);
+    tickObj.scale.set(1, h % 3 === 0 ? 1.3 : 0.7, 1);
+    tickObj.updateMatrix();
+    tickInst.setMatrixAt(h, tickObj.matrix);
   }
+  tickInst.instanceMatrix.needsUpdate = true;
+  clockGroup.add(tickInst);
   const clockHourHand = new THREE.Group();
   clockHourHand.position.z = 0.018;
   const hBar = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.18, 0.01), pbr.castIronMat);
@@ -963,6 +969,7 @@ export function createAlleyWorld3D(pbr: BistroPBRBundle): AlleyEnvironment3D {
     rightWallGroup,
     neonPuddles,
     fairyBulbs,
+    fairyBulbMat: bulbMat,
     volumetricCones,
     acFanBlades,
     alleyWalkers,

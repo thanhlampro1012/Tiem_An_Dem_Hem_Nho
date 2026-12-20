@@ -547,7 +547,8 @@ export function generateCustomerOrder(
   ownedUpgrades: readonly string[] = [],
   rng: () => number = Math.random,
   excludeCustomerId?: string,
-  isVip = false
+  isVip = false,
+  comboBias = false
 ): CustomerOrder {
   const unlocked = getUnlockedStations(level, sandboxUnlockAll);
   const bonuses = computeUpgradeBonuses(ownedUpgrades);
@@ -567,7 +568,15 @@ export function generateCustomerOrder(
   let itemCount = 1;
   if (unlocked.length >= 2) {
     const roll = rng();
-    if (unlocked.length >= 4 && roll > 0.72) {
+    if (comboBias) {
+      if (unlocked.length >= 4 && roll > 0.45) {
+        itemCount = 3 + (rng() > 0.5 ? 1 : 0);
+      } else if (unlocked.length >= 3 && roll > 0.55) {
+        itemCount = 3;
+      } else if (roll > 0.12) {
+        itemCount = 2;
+      }
+    } else if (unlocked.length >= 4 && roll > 0.72) {
       itemCount = 3 + (rng() > 0.65 ? 1 : 0); // 3 hoặc 4 món Combo đầy đủ Nóng - Nướng - Giòn - Mát
     } else if (roll > 0.35) {
       itemCount = 2;

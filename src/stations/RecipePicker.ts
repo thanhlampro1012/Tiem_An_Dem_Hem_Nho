@@ -15,7 +15,8 @@ interface ChipOption<T extends string> {
 export function openRecipePicker(
   choices: RequestedDish[],
   start: (recipe: RequestedDish) => void,
-  onClose?: () => void
+  onClose?: () => void,
+  manualMode = false
 ): void {
   const panel = document.getElementById('recipe-picker') as HTMLDialogElement | null;
   const fields = document.getElementById('recipe-fields');
@@ -101,9 +102,41 @@ export function openRecipePicker(
 
   const loadTicket = () => {
     fields.replaceChildren();
-    const dish = { ...choices[Math.max(0, tickets.selectedIndex)]! };
+    const ticketDish = choices[Math.max(0, tickets.selectedIndex)]!;
+    const dish: RequestedDish = manualMode
+      ? ticketDish.station === 'noodle'
+        ? {
+            ...ticketDish,
+            base: NOODLE_BASES[0]!.id,
+            broth: NOODLE_BROTHS[0]!.id,
+            toppings: []
+          }
+        : ticketDish.station === 'grill'
+          ? {
+              ...ticketDish,
+              base: GRILL_BASES[0]!.id,
+              glaze: GRILL_GLAZES[0]!.id,
+              sesame: false
+            }
+          : ticketDish.station === 'fryer'
+            ? {
+                ...ticketDish,
+                base: FRYER_BASES[0]!.id,
+                coat: FRYER_COATS[0]!.id
+              }
+            : {
+                ...ticketDish,
+                liquid: DRINK_LIQUIDS[0]!.id,
+                topping: null,
+                hasIce: true
+              }
+      : ticketDish.station === 'noodle'
+        ? { ...ticketDish, toppings: [...ticketDish.toppings] }
+        : { ...ticketDish };
     const note = document.createElement('p');
-    note.textContent = `${dish.label} · Ghi chú: ${extractDishSpecialNote(dish)}`;
+    note.textContent = manualMode
+      ? `Phiếu khách: ${ticketDish.label} · ${extractDishSpecialNote(ticketDish)} (tự chọn đúng nguyên liệu!)`
+      : `${ticketDish.label} · Ghi chú: ${extractDishSpecialNote(ticketDish)}`;
     fields.appendChild(note);
 
     switch (dish.station) {

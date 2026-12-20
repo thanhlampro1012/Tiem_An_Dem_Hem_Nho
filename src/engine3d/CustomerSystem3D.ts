@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { ProceduralAsmrAudio } from '../audio/ProceduralAsmrAudio.ts';
 import { CUSTOMERS_STORY_CONFIG } from '../data/CustomersStoryConfig.ts';
+import { getNightEventForNight } from '../data/NightEventsConfig.ts';
 import { getVisit10Bonus, regularGreeting, waitingLine } from '../data/Regulars.ts';
 import { generateCustomerOrder } from '../state/GameCore.ts';
 import type { SaveDataV1, StationId } from '../types/game.ts';
@@ -143,6 +144,7 @@ export function updateCustomersAndTables3D(
   if (state.spawnCooldownSec <= 0 && activeSeatedOrWalking < maxConcurrent && canSpawnMore) {
     const emptyTable = ctx.tables.find((t) => t.phase === 'empty');
     if (emptyTable) {
+      const nightEvent = getNightEventForNight(save.nightNumber);
       const isVip = isEndless
         ? state.spawnedThisShift > 0 && (state.spawnedThisShift + 1) % 6 === 0
         : state.spawnedThisShift === ordersPerShift - 1;
@@ -152,8 +154,13 @@ export function updateCustomersAndTables3D(
         save.ownedUpgrades,
         Math.random,
         state.lastSpawnedCustomerId || undefined,
-        isVip
+        isVip,
+        nightEvent.comboBias
       );
+      if (ctx.callbacks.isAlleyFeastActive?.()) {
+        order.maxPatienceSec = Math.round(order.maxPatienceSec * 1.2);
+        order.remainingPatienceSec = order.maxPatienceSec;
+      }
       state.lastSpawnedCustomerId = order.customerId;
       state.spawnedThisShift += 1;
 
@@ -162,10 +169,11 @@ export function updateCustomersAndTables3D(
       const cRig = createCustomer3D(profile, ctx.pbr, isVip);
       emptyTable.customerRig = cRig;
       emptyTable.reminded = false;
-      const visits = save.customerVisits[profile.id] ?? 0;
-      order.greetingLine = regularGreeting(order, visits, ctx.callbacks.isRainstormRush());
+      const completedVisits = save.customerVisits[profile.id] ?? 0;
+      const upcomingVisit = completedVisits + 1;
+      order.greetingLine = regularGreeting(order, upcomingVisit, ctx.callbacks.isRainstormRush());
       emptyTable.companion = undefined;
-      const visit10 = visits === 10 ? getVisit10Bonus(profile.id) : null;
+      const visit10 = upcomingVisit === 10 ? getVisit10Bonus(profile.id) : null;
       if (visit10?.spawnCompanion) {
         const student = CUSTOMERS_STORY_CONFIG.find((c) => c.id === 'student_linh')!;
         const companion = createCustomer3D(
@@ -199,7 +207,8 @@ export function updateCustomersAndTables3D(
         const paceDrop = Math.min(2.0, completed * 0.08);
         state.spawnCooldownSec = Math.max(1.8, (ctx.callbacks.isRainstormRush() ? 3.0 : 4.2) - paceDrop);
       } else {
-        state.spawnCooldownSec = save.level < 4 ? 6.5 : ctx.callbacks.isRainstormRush() ? 3.2 : 4.8;
+        const baseDelay = save.level < 4 ? 6.5 : ctx.callbacks.isRainstormRush() ? 3.2 : 4.8;
+        state.spawnCooldownSec = nightEvent.comboBias ? baseDelay * 0.85 : baseDelay;
       }
     }
   }
@@ -252,8 +261,8 @@ export function updateCustomersAndTables3D(
           ctx.audio.playChairSlide(panFromX(tb.pos.x));
           if (tb.order) {
             const prof = CUSTOMERS_STORY_CONFIG.find((c) => c.id === tb.order?.customerId);
-            const seatedVisits = prof ? (save.customerVisits[prof.id] ?? 0) : 0;
-            if (prof && seatedVisits === 10 && getVisit10Bonus(prof.id)?.playGuitar) {
+            const seatedUpcoming = prof ? (save.customerVisits[prof.id] ?? 0) + 1 : 0;
+            if (prof && seatedUpcoming === 10 && getVisit10Bonus(prof.id)?.playGuitar) {
               ctx.audio.playGuitarSerenade(panFromX(tb.pos.x));
             }
             if (prof && ctx.callbacks.onCustomerWhisper) {

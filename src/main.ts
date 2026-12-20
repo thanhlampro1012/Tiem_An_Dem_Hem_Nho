@@ -3,9 +3,7 @@ import { openRecipePicker } from './stations/RecipePicker.ts';
 import { ProceduralAsmrAudio } from './audio/ProceduralAsmrAudio.ts';
 import { CUSTOMERS_STORY_CONFIG } from './data/CustomersStoryConfig.ts';
 import {
-  DEV_SANDBOX_ENABLED,
-  DEV_SANDBOX_TOGGLE_VISIBLE,
-  SANDBOX_REWARD_UNLOCK_LEVEL
+  isSandboxToggleAvailable
 } from './data/DecorUpgradesConfig.ts';
 import { applyStaticDomLanguage, t } from './data/I18n.ts';
 import {
@@ -98,16 +96,19 @@ export class MidnightAlley3DApp {
   private counterModeActive = false;
   private toastTimeoutId: number | null = null;
   private whisperTimeoutId: number | null = null;
+  private welcomePillTimeoutId: number | null = null;
   private activePressedButton: HTMLElement | null = null;
   private onboardingStep = 0;
   private endlessMode = false;
   private endlessServedInRun = 0;
   private endlessCoinsInRun = 0;
+  private alleyFeastActiveThisNight = false;
+  private lastSummaryWasEndless = false;
   private cleanupFocusLifecycle: (() => void) | null = null;
 
   constructor() {
     this.save = this.saveManager.load();
-    const allowSandbox = DEV_SANDBOX_ENABLED || this.save.level >= SANDBOX_REWARD_UNLOCK_LEVEL;
+    const allowSandbox = isSandboxToggleAvailable(this.save.level);
     if (!allowSandbox && this.save.sandboxUnlockAll) {
       this.save.sandboxUnlockAll = false;
       this.save = this.saveManager.save(this.save);
@@ -147,6 +148,18 @@ export class MidnightAlley3DApp {
     this.updateOnboardingPill();
     this.updateTopHud();
 
+    const welcomePill = document.getElementById('welcome-sound-pill');
+    if (welcomePill) {
+      if (!this.save.onboardingDone) {
+        welcomePill.classList.add('hidden');
+      } else {
+        this.welcomePillTimeoutId = window.setTimeout(() => {
+          welcomePill.classList.add('hidden');
+          this.welcomePillTimeoutId = null;
+        }, 4500);
+      }
+    }
+
     this.platform.gameplayStart();
   }
 
@@ -161,6 +174,8 @@ export class MidnightAlley3DApp {
         isPaused: () => Boolean(this.recipePicker?.open) || this.shopModalOpen || this.shiftModalOpen || this.guideModalOpen,
         isRainstormRush: () => this.isRainstormRush(),
         isEndlessMode: () => this.endlessMode,
+        isAlleyFeastActive: () => this.alleyFeastActiveThisNight,
+        onRequestOpenRecipePicker: () => this.openRecipeDialogSafely(),
         getOrdersCompletedInShift: () => this.ordersCompletedInShift,
         getOrdersPerShift: () => ORDERS_PER_NIGHT_SHIFT,
         onOrderOutcome: (evt) => this.handleOrderOutcome(evt),
@@ -449,9 +464,9 @@ export class MidnightAlley3DApp {
 
     const btnSandbox = document.getElementById('btn-sandbox-toggle');
     if (btnSandbox) {
-      btnSandbox.style.display = DEV_SANDBOX_TOGGLE_VISIBLE ? 'inline-flex' : 'none';
+      btnSandbox.style.display = isSandboxToggleAvailable(this.save.level) ? 'inline-flex' : 'none';
       btnSandbox.addEventListener('click', () => {
-        if (!DEV_SANDBOX_ENABLED) return;
+        if (!isSandboxToggleAvailable(this.save.level)) return;
         this.save.sandboxUnlockAll = !this.save.sandboxUnlockAll;
         this.save = this.saveManager.save(this.save);
         this.ordersCompletedInShift = 0;
@@ -607,6 +622,16 @@ export class MidnightAlley3DApp {
       if (!this.endlessMode) return;
       this.finishEndlessRun();
     });
+    document.getElementById('btn-toggle-chef-mode')?.addEventListener('click', () => {
+      this.save.manualRecipeMode = !this.save.manualRecipeMode;
+      this.save = this.saveManager.save(this.save);
+      this.syncSettingsControls();
+      this.showToast(
+        this.save.manualRecipeMode
+          ? 'Đã bật Đầu Bếp Thật — tự chọn nguyên liệu tại bếp (+15% Xu khi chuẩn >=90%).'
+          : 'Đã tắt Đầu Bếp Thật — quay lại chế độ tự chọn công thức 1 chạm.'
+      );
+    });
     document.getElementById('btn-dismiss-onboarding')?.addEventListener('click', () => {
       this.save.onboardingDone = true;
       this.save = this.saveManager.save(this.save);
@@ -726,9 +751,8 @@ export class MidnightAlley3DApp {
   }
 
   private isRainstormRush(): boolean {
-    const nightEvent = getNightEventForNight(this.save.nightNumber);
-    if (nightEvent.rainBias) return true;
-    return this.ordersCompletedInShift >= 2 && this.ordersCompletedInShift <= 4;
+    if (this.endlessMode) return (this.endlessServedInRun % 10) >= 6;
+    return getNightEventForNight(this.save.nightNumber).rainBias;
   }
 
   private getCurrentSpecialStation(): StationId {
@@ -764,7 +788,7 @@ export class MidnightAlley3DApp {
     }
     this.save = this.saveManager.save(this.save);
     this.syncSettingsControls();
-    this.openEndOfNightModal();
+    this.openEndOfNightModal(true);
   }
 
   private handleOrderOutcome(evt: TableOutcomeEvent): void {
@@ -773,11 +797,16 @@ export class MidnightAlley3DApp {
     const nightEvent = getNightEventForNight(this.save.nightNumber);
     const specialStation = this.getCurrentSpecialStation();
     const regularTipBonus = prevVisits >= 3 ? Math.round(evt.tipCoins * 0.15) : 0;
-    const eventTipBonus = evt.isPass && nightEvent.tipBonusPct > 0
-      ? Math.round(evt.tipCoins * (nightEvent.tipBonusPct / 100))
-      : 0;
+    const eventTipBonus =
+      evt.isPass && !nightEvent.rainBias && nightEvent.tipBonusPct > 0
+        ? Math.round(evt.tipCoins * (nightEvent.tipBonusPct / 100))
+        : 0;
     const dailySpecialBonus = computeDailySpecialBonus(order, specialStation, evt.isPass, evt.earnedCoins);
     const rainBonus = evt.isPass && this.isRainstormRush() ? Math.round(evt.earnedCoins * 0.15) : 0;
+    const chefMasteryBonus =
+      this.save.manualRecipeMode && evt.isPass && evt.accuracyScore >= 90
+        ? Math.round(evt.earnedCoins * 0.15)
+        : 0;
     const custProfile = CUSTOMERS_STORY_CONFIG.find((c) => c.id === order.customerId);
     const favorites = custProfile?.favoriteDishLabel.split('•').map((s) => s.trim()) ?? [];
     const hasFavoriteDish = evt.isPass && evt.accuracyScore === 100 && favorites.length > 0 &&
@@ -792,9 +821,11 @@ export class MidnightAlley3DApp {
     const streakBonus = streakPct > 0 ? Math.round(evt.earnedCoins * (streakPct / 100)) : 0;
 
     const totalTips = evt.tipCoins + regularTipBonus + streakBonus + eventTipBonus;
-    const totalSpecialBonus = evt.comboBonusCoins + evt.vipBonusCoins + rainBonus + favBonus + dailySpecialBonus;
+    const totalSpecialBonus =
+      evt.comboBonusCoins + evt.vipBonusCoins + rainBonus + favBonus + dailySpecialBonus + chefMasteryBonus;
     let totalEarned = evt.earnedCoins + totalTips + totalSpecialBonus;
-    let totalXp = evt.earnedXp + Math.round(evt.earnedXp * (nightEvent.xpBonusPct / 100));
+    const feastXpBonus = this.alleyFeastActiveThisNight ? Math.round(evt.earnedXp * 0.25) : 0;
+    let totalXp = evt.earnedXp + Math.round(evt.earnedXp * (nightEvent.xpBonusPct / 100)) + feastXpBonus;
 
     const finishedQuests = advanceNightQuests(this.nightQuests, {
       isPass: evt.isPass,
@@ -908,8 +939,16 @@ export class MidnightAlley3DApp {
     if (row) row.hidden = held.length === 0;
     const list = document.getElementById('held-dishes-list');
     const btnToss = document.getElementById('btn-toss-dish') as HTMLButtonElement | null;
+    const btnDeliver = document.getElementById('btn-deliver') as HTMLButtonElement | null;
+    const hasBurnt = held.some((d) => d.isBurnt);
+    const allBurnt = held.length > 0 && held.every((d) => d.isBurnt);
     if (btnToss) {
       btnToss.disabled = held.length === 0;
+      if (hasBurnt) btnToss.classList.add('urgent');
+      else btnToss.classList.remove('urgent');
+    }
+    if (btnDeliver) {
+      btnDeliver.hidden = allBurnt;
     }
     if (!list) return;
     list.innerHTML = '';
@@ -1017,6 +1056,13 @@ export class MidnightAlley3DApp {
     const btnEndless = document.getElementById('btn-toggle-endless');
     if (btnEndless) btnEndless.textContent = t(this.save.language, this.endlessMode ? 'endless_on' : 'endless_off');
 
+    const btnChefMode = document.getElementById('btn-toggle-chef-mode');
+    if (btnChefMode) {
+      btnChefMode.textContent = t(this.save.language, this.save.manualRecipeMode ? 'chef_mode_on' : 'chef_mode_off');
+      if (this.save.manualRecipeMode) btnChefMode.classList.add('active');
+      else btnChefMode.classList.remove('active');
+    }
+
     const btnEndEndless = document.getElementById('btn-end-endless');
     if (btnEndEndless) {
       if (this.endlessMode) btnEndEndless.classList.remove('hidden');
@@ -1058,7 +1104,7 @@ export class MidnightAlley3DApp {
       this.showToast('Mã lưu không hợp lệ hoặc sai chữ ký kiểm tra.');
       return;
     }
-    if (!DEV_SANDBOX_ENABLED) {
+    if (!isSandboxToggleAvailable(imported.level)) {
       imported.sandboxUnlockAll = false;
     }
     this.save = this.saveManager.save(imported);
@@ -1169,9 +1215,20 @@ export class MidnightAlley3DApp {
       achHeadingEl: document.getElementById('achievements-heading'),
       achListEl: document.getElementById('achievements-list'),
       helperBoxEl: document.getElementById('helper-upgrade-box'),
+      feastBoxEl: document.getElementById('feast-sink-box'),
+      alleyFeastActive: this.alleyFeastActiveThisNight,
       catalogListEl: document.getElementById('menu-catalog-list'),
       onInsufficientCoins: () => {
         this.showToast('Chưa đủ Xu — hãy phục vụ thêm vài lượt khách đêm nhé.');
+      },
+      onActivateAlleyFeast: (cost) => {
+        this.save.coins -= cost;
+        this.alleyFeastActiveThisNight = true;
+        this.save = this.saveManager.save(this.save);
+        this.audio.playCoinChime(true);
+        this.updateTopHud();
+        this.showToast('Đã mở Tiệc Tri Ân Hẻm Đêm (+20% kiên nhẫn & +25% XP ca này)!');
+        this.openShopModal();
       },
       onBuyHelperUpgrade: (cost, nextLevel) => {
         this.save.coins -= cost;
@@ -1211,14 +1268,16 @@ export class MidnightAlley3DApp {
     }
   }
 
-  private openEndOfNightModal(): void {
+  private openEndOfNightModal(fromEndless = false): void {
     if (this.photoMode) this.setPhotoMode(false);
+    this.lastSummaryWasEndless = fromEndless;
     this.shiftModalOpen = true;
     this.rewardClaimedThisShift = false;
     this.rewardRequestPending = false;
     this.platform.gameplayStop();
 
-    const isNewRecord = this.coinsEarnedInShift > 0 && this.coinsEarnedInShift > this.save.bestShiftCoins;
+    const isNewRecord =
+      !fromEndless && this.coinsEarnedInShift > 0 && this.coinsEarnedInShift > this.save.bestShiftCoins;
     if (isNewRecord) {
       this.save.bestShiftCoins = this.coinsEarnedInShift;
       this.save = this.saveManager.save(this.save);
@@ -1231,31 +1290,44 @@ export class MidnightAlley3DApp {
     const btnReward = document.getElementById('btn-double-reward') as HTMLButtonElement | null;
     if (!modal || !summaryEl) return;
 
-    const recordNote = isNewRecord ? ' Kỷ lục ca đêm mới!' : '';
-    summaryEl.textContent = `Khép lại Đêm thứ ${this.save.nightNumber} lúc 02:00 sáng. Quán thu được ${this.coinsEarnedInShift} Xu giữa đêm mưa.${recordNote}`;
+    if (fromEndless) {
+      summaryEl.textContent =
+        `Chốt lượt Thâu Đêm Vô Tận: ${this.endlessServedInRun} lượt khách, thu ${this.endlessCoinsInRun} Xu ` +
+        `(Kỷ lục: ${this.save.endlessBestServed} khách · ${this.save.endlessBestCoins} Xu).`;
+    } else {
+      const recordNote = isNewRecord ? ' Kỷ lục ca đêm mới!' : '';
+      summaryEl.textContent = `Khép lại Đêm thứ ${this.save.nightNumber} lúc 02:00 sáng. Quán thu được ${this.coinsEarnedInShift} Xu giữa đêm mưa.${recordNote}`;
+    }
     if (statsGrid) {
       renderShiftSummaryStats(statsGrid, {
-        servedPassInShift: this.servedPassInShift,
+        servedPassInShift: fromEndless ? this.endlessServedInRun : this.servedPassInShift,
         ordersPerShift: ORDERS_PER_NIGHT_SHIFT,
         perfectInShift: this.perfectInShift,
         tipsInShift: this.tipsInShift,
         bestStreak: this.save.bestStreak,
         comboBonusInShift: this.comboBonusInShift,
-        bestShiftCoins: this.save.bestShiftCoins
+        bestShiftCoins: fromEndless ? this.save.endlessBestCoins : this.save.bestShiftCoins,
+        isEndless: fromEndless
       });
     }
     if (btnReward) {
-      btnReward.disabled = this.coinsEarnedInShift <= 0;
-      btnReward.textContent = `Thưởng Nhân Đôi Ca Đêm (+${this.coinsEarnedInShift} Xu)`;
+      const bonusCap = fromEndless ? Math.min(this.coinsEarnedInShift, 300) : this.coinsEarnedInShift;
+      btnReward.disabled = bonusCap <= 0;
+      btnReward.textContent = fromEndless
+        ? `Thưởng Ca Vô Tận (+${bonusCap} Xu)`
+        : `Thưởng Nhân Đôi Ca Đêm (+${bonusCap} Xu)`;
     }
     modal.classList.remove('hidden');
   }
 
   private handleShareShiftCard(): void {
+    const servedLine = this.lastSummaryWasEndless
+      ? `Phục vụ: ${this.endlessServedInRun} khách (Vô tận) · Chuỗi max: x${this.save.bestStreak}`
+      : `Phục vụ: ${this.servedPassInShift}/${ORDERS_PER_NIGHT_SHIFT} khách · Chuỗi max: x${this.save.bestStreak}`;
     const baseText =
       `Tiệm Ăn Đêm Hẻm Nhỏ 3D — Đêm ${this.save.nightNumber} (Cấp ${this.save.level})\n` +
       `Doanh thu ca: ${this.coinsEarnedInShift} Xu (Kỷ lục: ${this.save.bestShiftCoins} Xu)\n` +
-      `Phục vụ: ${this.servedPassInShift}/${ORDERS_PER_NIGHT_SHIFT} khách · Chuỗi max: x${this.save.bestStreak}`;
+      servedLine;
     const text = this.platform.shouldAllowExternalLinks()
       ? `${baseText}\nChơi ngay: https://thanhlampro1012.github.io/Tiem_An_Dem_Hem_Nho/`
       : baseText;
@@ -1275,7 +1347,9 @@ export class MidnightAlley3DApp {
       return;
     }
     this.rewardRequestPending = true;
-    const rewardSnapshot = this.coinsEarnedInShift;
+    const rewardSnapshot = this.lastSummaryWasEndless
+      ? Math.min(this.coinsEarnedInShift, 300)
+      : this.coinsEarnedInShift;
     const btnReward = document.getElementById('btn-double-reward') as HTMLButtonElement | null;
     if (btnReward) {
       btnReward.disabled = true;
@@ -1290,7 +1364,7 @@ export class MidnightAlley3DApp {
       if (ok) {
         this.rewardClaimedThisShift = true;
         this.save.coins += rewardSnapshot;
-        if (rewardSnapshot * 2 > this.save.bestShiftCoins) {
+        if (!this.lastSummaryWasEndless && rewardSnapshot * 2 > this.save.bestShiftCoins) {
           this.save.bestShiftCoins = rewardSnapshot * 2;
         }
         this.save = this.saveManager.save(this.save);
@@ -1298,11 +1372,15 @@ export class MidnightAlley3DApp {
         this.updateTopHud();
         if (btnReward) {
           btnReward.disabled = true;
-          btnReward.textContent = 'Đã nhận thưởng x2 Ca Đêm';
+          btnReward.textContent = this.lastSummaryWasEndless
+            ? 'Đã nhận thưởng Ca Vô Tận'
+            : 'Đã nhận thưởng x2 Ca Đêm';
         }
       } else if (btnReward) {
         btnReward.disabled = false;
-        btnReward.textContent = `Thử lại thưởng x2 (+${rewardSnapshot} Xu)`;
+        btnReward.textContent = this.lastSummaryWasEndless
+          ? `Thử lại thưởng (+${rewardSnapshot} Xu)`
+          : `Thử lại thưởng x2 (+${rewardSnapshot} Xu)`;
       }
     } finally {
       this.rewardRequestPending = false;
@@ -1320,6 +1398,10 @@ export class MidnightAlley3DApp {
     this.perfectInShift = 0;
     this.tipsInShift = 0;
     this.comboBonusInShift = 0;
+    this.alleyFeastActiveThisNight = false;
+    this.lastSummaryWasEndless = false;
+    this.endlessServedInRun = 0;
+    this.endlessCoinsInRun = 0;
     this.save = this.saveManager.save(this.save);
     this.bistro3d?.resetForNewShift();
     this.checkAndClaimAchievements(true);
@@ -1364,6 +1446,7 @@ export class MidnightAlley3DApp {
       btnAmbience.textContent = this.save.ambienceEnabled ? 'Mưa: Bật' : 'Mưa: Tắt';
     }
     if (btnSandbox) {
+      btnSandbox.style.display = isSandboxToggleAvailable(this.save.level) ? 'inline-flex' : 'none';
       btnSandbox.textContent = this.save.sandboxUnlockAll ? 'Đang mở 4 Trạm' : 'Thử 4 Trạm';
     }
     const eventBadge = document.getElementById('hud-night-event-badge');
@@ -1385,7 +1468,7 @@ export class MidnightAlley3DApp {
     if (!choices.length) return;
     // Vá lỗi kẹt con trỏ FPS: luôn nhả khóa chuột trước khi mở bảng chọn nguyên liệu
     this.releasePointerLock();
-    openRecipePicker(choices, (dish) => game.startRecipe(dish));
+    openRecipePicker(choices, (dish) => game.startRecipe(dish), undefined, this.save.manualRecipeMode);
   }
 
   private handleKitchenBonus(coins: number, xp: number, reason: string): void {
@@ -1478,7 +1561,9 @@ export class MidnightAlley3DApp {
 
   private renderActionPrompt(prompt: ActionPromptState): void {
     const choose = document.getElementById('btn-recipe');
-    if (choose) choose.hidden = !prompt.canChoose;
+    if (choose) {
+      choose.hidden = !prompt.canChoose || (!this.save.manualRecipeMode && !this.counterModeActive);
+    }
     const btn = document.getElementById('btn-action-primary');
     if (btn) {
       btn.hidden = !prompt.ready;
@@ -1591,6 +1676,10 @@ export class MidnightAlley3DApp {
     if (this.whisperTimeoutId !== null) {
       window.clearTimeout(this.whisperTimeoutId);
       this.whisperTimeoutId = null;
+    }
+    if (this.welcomePillTimeoutId !== null) {
+      window.clearTimeout(this.welcomePillTimeoutId);
+      this.welcomePillTimeoutId = null;
     }
     this.cleanupFocusLifecycle?.();
     this.cleanupFocusLifecycle = null;

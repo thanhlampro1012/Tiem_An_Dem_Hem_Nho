@@ -28,6 +28,23 @@ export class FirstPersonRig3D {
     fpRimF.position.set(0, 0.02, 0.23);
     const fpRimB = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.075, 0.035), pbr.darkTimberMat);
     fpRimB.position.set(0, 0.02, -0.23);
+    // 2 bàn tay nắm viền khay gắn lên fpBase để giữ đúng 3 child trực tiếp trong trayGroup
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c29b, roughness: 0.62 });
+    const sleeveMat = new THREE.MeshStandardMaterial({ color: 0xf5f0e6, roughness: 0.72 });
+    for (const side of [-1, 1] as const) {
+      const handGrip = new THREE.Group();
+      handGrip.position.set(side * 0.37, 0.02, 0.06);
+      const palm = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 8), skinMat);
+      palm.scale.set(0.92, 0.82, 1.15);
+      const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.043, 0.045, 0.022, 10), pbr.brassMat);
+      cuff.rotation.x = Math.PI / 2;
+      cuff.position.set(side * 0.02, -0.01, 0.06);
+      const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.056, 0.18, 10), sleeveMat);
+      forearm.rotation.x = Math.PI / 2;
+      forearm.position.set(side * 0.03, -0.02, 0.16);
+      handGrip.add(palm, cuff, forearm);
+      fpBase.add(handGrip);
+    }
     this.trayGroup.add(fpBase, fpRimF, fpRimB);
     this.trayGroup.visible = false;
     camera.add(this.trayGroup);
@@ -64,7 +81,19 @@ export class FirstPersonRig3D {
     this.tongsTool.add(tArmL, tArmR, tPivot);
     this.tongsTool.visible = false;
 
-    this.toolGroup.add(this.ladleTool, this.tongsTool);
+    const handSleeve = new THREE.Group();
+    handSleeve.position.set(0.03, -0.1, 0.14);
+    const toolPalm = new THREE.Mesh(new THREE.SphereGeometry(0.044, 10, 8), skinMat);
+    toolPalm.scale.set(0.95, 0.88, 1.1);
+    const wristRing = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.048, 0.025, 10), pbr.brassMat);
+    wristRing.rotation.x = Math.PI * 0.42;
+    wristRing.position.set(0.015, -0.045, 0.07);
+    const toolSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.062, 0.26, 10), sleeveMat);
+    toolSleeve.rotation.x = Math.PI * 0.42;
+    toolSleeve.position.set(0.04, -0.095, 0.19);
+    handSleeve.add(toolPalm, wristRing, toolSleeve);
+
+    this.toolGroup.add(this.ladleTool, this.tongsTool, handSleeve);
     this.toolGroup.visible = false;
     camera.add(this.toolGroup);
 

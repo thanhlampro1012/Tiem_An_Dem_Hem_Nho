@@ -54,7 +54,13 @@ export type I18nKey =
   | 'helper_title'
   | 'helper_desc'
   | 'helper_locked'
-  | 'helper_max';
+  | 'helper_max'
+  | 'chef_mode_on'
+  | 'chef_mode_off'
+  | 'feast_title'
+  | 'feast_desc'
+  | 'feast_active'
+  | 'feast_locked';
 
 const VI_DICT: Record<I18nKey, string> = {
   hud_lock_mouse: 'Khóa chuột',
@@ -110,7 +116,13 @@ const VI_DICT: Record<I18nKey, string> = {
   helper_title: 'Bé Phụ Bếp 3D',
   helper_desc: 'Tăng tốc chạy & lau bàn, từ Cấp 2 tự thưởng thêm Xu mỗi bàn dọn sạch.',
   helper_locked: 'Mở ở Cấp 6 (hoặc 3 Decor)',
-  helper_max: 'Đã tối đa Cấp 3'
+  helper_max: 'Đã tối đa Cấp 3',
+  chef_mode_on: 'Đầu bếp thật: Bật (+15% Xu)',
+  chef_mode_off: 'Đầu bếp thật: Tắt (Tự chọn)',
+  feast_title: 'Tiệc Tri Ân Hẻm Đêm',
+  feast_desc: 'Chi 350 Xu mở tiệc ca đêm này: +20% kiên nhẫn khách & +25% XP.',
+  feast_active: 'Đang mở tiệc đêm nay',
+  feast_locked: 'Mở ở Cấp 8 (hoặc 4 Decor)'
 };
 
 const EN_DICT: Record<I18nKey, string> = {
@@ -167,7 +179,13 @@ const EN_DICT: Record<I18nKey, string> = {
   helper_title: '3D Busser Helper',
   helper_desc: 'Boosts walk & cleanup speed. Lv.2+ grants bonus coins per cleaned table.',
   helper_locked: 'Unlocks at Lv.6 (or 3 Decor)',
-  helper_max: 'Maxed at Lv.3'
+  helper_max: 'Maxed at Lv.3',
+  chef_mode_on: 'Chef Mode: On (+15% Coins)',
+  chef_mode_off: 'Chef Mode: Off (Auto-Pick)',
+  feast_title: 'Alley Gratitude Feast',
+  feast_desc: 'Spend 350 Coins tonight: +20% guest patience & +25% XP.',
+  feast_active: 'Feast Active Tonight',
+  feast_locked: 'Unlocks at Lv.8 (or 4 Decor)'
 };
 
 export function getAllI18nKeys(): readonly I18nKey[] {
