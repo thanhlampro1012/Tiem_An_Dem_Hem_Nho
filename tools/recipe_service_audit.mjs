@@ -33,6 +33,8 @@ for (const station of stations) {
     assert.ok(scoreSingleDish(finishRecipe(a, 80, false), a) < 90);
     assert.ok(scoreSingleDish(finishRecipe(a, 78, true, 15), a) < 90, 'Mặt 2 mới nướng 15% không được chấm Golden');
     assert.equal(scoreSingleDish(finishRecipe(a, 78, true, 78), a), 100, 'Cả 2 mặt đều đạt vùng vàng phải đạt 100 điểm');
+    assert.ok(scoreSingleDish(finishRecipe(a, 110, true, 110), a) < 65, 'Nướng cháy cả 2 mặt phải rớt chuẩn <65');
+    assert.equal(bestSlot(finishRecipe(a, 64, true, 64), [b, a], [false, false], 10), 1, 'bestSlot phải nhận goldenZoneBonus');
   }
   if (station === 'noodle') {
     a.toppings.length = 0;

@@ -86,6 +86,46 @@ function heightCanvasToNormalMap(
   return tex;
 }
 
+/** Chữ trên biển dùng phông của quán. Phông tải xong sau lần vẽ đầu thì vẽ lại một lần. */
+const SIGN_FONTS = ['400 40px Lalezar', '400 40px "Patrick Hand"'] as const;
+let signFontsReady = false;
+
+export function createPaintedTexture(
+  w: number,
+  h: number,
+  draw: (ctx: CanvasRenderingContext2D) => void
+): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(w, h);
+  const paint = (): void => {
+    if (!ctx) return;
+    ctx.save();
+    ctx.clearRect(0, 0, w, h);
+    draw(ctx);
+    ctx.restore();
+  };
+  paint();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  if (ctx && !signFontsReady && 'fonts' in document) {
+    Promise.all(SIGN_FONTS.map((f) => document.fonts.load(f, 'Tiệm Ăn Đêm Hẻm Nhỏ')))
+      .then(() => {
+        signFontsReady = true;
+        paint();
+        tex.needsUpdate = true;
+      })
+      .catch(() => undefined);
+  }
+  return tex;
+}
+
+/** Cỡ chữ lớn nhất còn nằm gọn trong bề ngang cho phép. */
+function fitFont(ctx: CanvasRenderingContext2D, text: string, family: string, size: number, maxWidth: number): void {
+  ctx.font = `400 ${size}px ${family}`;
+  const w = ctx.measureText(text).width;
+  if (w > maxWidth) ctx.font = `400 ${Math.floor((size * maxWidth) / w)}px ${family}`;
+}
+
 export interface PBRTextureSet {
   map: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
@@ -100,6 +140,9 @@ export interface BistroPBRBundle {
   tableWoodMat: THREE.MeshStandardMaterial;
   darkTimberMat: THREE.MeshStandardMaterial;
   slattedWoodMat: THREE.MeshStandardMaterial;
+  limewashMat: THREE.MeshStandardMaterial;
+  paintedWoodMat: THREE.MeshStandardMaterial;
+  awningMat: THREE.MeshStandardMaterial;
   bambooRugMat: THREE.MeshStandardMaterial;
   wetAsphaltMat: THREE.MeshStandardMaterial;
   kitchenTileMat: THREE.MeshStandardMaterial;
@@ -245,6 +288,139 @@ function createWoodPlankPBR(
     bumpCanvas: cBmp,
     repeat: [repeatX, repeatY]
   };
+}
+
+/** Sàn gạch bông: mỗi viên bốn cánh, bốn viên ghép lại thành một vòng tròn. */
+function createCementTileFloorPBR(): PBRTextureSet {
+  const size = 512;
+  const rng = mulberry32(1968);
+  const [cCol, ctxCol] = makeCanvas(size, size);
+  const [cBmp, ctxBmp] = makeCanvas(size, size);
+  const [cRgh, ctxRgh] = makeCanvas(size, size);
+  if (ctxCol && ctxBmp && ctxRgh) {
+    ctxBmp.fillStyle = '#b8b8b8';
+    ctxBmp.fillRect(0, 0, size, size);
+    ctxRgh.fillStyle = '#8c8c8c';
+    ctxRgh.fillRect(0, 0, size, size);
+    const n = 4;
+    const t = size / n;
+    for (let gy = 0; gy < n; gy++) {
+      for (let gx = 0; gx < n; gx++) {
+        const x = gx * t;
+        const y = gy * t;
+        ctxCol.save();
+        ctxCol.beginPath();
+        ctxCol.rect(x, y, t, t);
+        ctxCol.clip();
+        ctxCol.fillStyle = '#a89f88';
+        ctxCol.fillRect(x, y, t, t);
+        // Cung tròn ở bốn góc
+        for (const [cx, cy] of [[x, y], [x + t, y], [x, y + t], [x + t, y + t]] as const) {
+          ctxCol.fillStyle = '#5f857d';
+          ctxCol.beginPath();
+          ctxCol.arc(cx, cy, t * 0.44, 0, Math.PI * 2);
+          ctxCol.fill();
+          ctxCol.fillStyle = '#a89f88';
+          ctxCol.beginPath();
+          ctxCol.arc(cx, cy, t * 0.33, 0, Math.PI * 2);
+          ctxCol.fill();
+          ctxCol.fillStyle = '#94614c';
+          ctxCol.beginPath();
+          ctxCol.arc(cx, cy, t * 0.17, 0, Math.PI * 2);
+          ctxCol.fill();
+        }
+        // Hoa bốn cánh giữa viên
+        const mx = x + t / 2;
+        const my = y + t / 2;
+        ctxCol.fillStyle = '#94614c';
+        for (let k = 0; k < 4; k++) {
+          const a = (k * Math.PI) / 2;
+          ctxCol.beginPath();
+          ctxCol.ellipse(mx + Math.cos(a) * t * 0.2, my + Math.sin(a) * t * 0.2, t * 0.17, t * 0.07, a, 0, Math.PI * 2);
+          ctxCol.fill();
+        }
+        ctxCol.fillStyle = '#b08d50';
+        ctxCol.beginPath();
+        ctxCol.arc(mx, my, t * 0.075, 0, Math.PI * 2);
+        ctxCol.fill();
+        // Viên đậm viên nhạt, mòn chân đi
+        const tone = rng();
+        ctxCol.fillStyle = tone > 0.5 ? `rgba(255,244,214,${((tone - 0.5) * 0.24).toFixed(3)})` : `rgba(40,30,20,${((0.5 - tone) * 0.34).toFixed(3)})`;
+        ctxCol.fillRect(x, y, t, t);
+        ctxCol.restore();
+        ctxCol.strokeStyle = 'rgba(52,44,36,0.62)';
+        ctxCol.lineWidth = 2.5;
+        ctxCol.strokeRect(x, y, t, t);
+        ctxBmp.strokeStyle = '#303030';
+        ctxBmp.lineWidth = 3;
+        ctxBmp.strokeRect(x, y, t, t);
+        const rv = Math.round(118 + rng() * 40);
+        ctxRgh.fillStyle = `rgb(${rv},${rv},${rv})`;
+        ctxRgh.fillRect(x + 2, y + 2, t - 4, t - 4);
+      }
+    }
+    for (let i = 0; i < 900; i++) {
+      ctxCol.fillStyle = rng() > 0.5 ? 'rgba(255,248,226,0.07)' : 'rgba(30,22,14,0.09)';
+      ctxCol.fillRect(rng() * size, rng() * size, 2 + rng() * 9, 1.4);
+    }
+  }
+  return {
+    map: finalizeTexture(cCol, true, 6, 3.27),
+    bumpMap: finalizeTexture(cBmp, false, 6, 3.27),
+    roughnessMap: finalizeTexture(cRgh, false, 6, 3.27),
+    bumpCanvas: cBmp,
+    repeat: [6, 3.27]
+  };
+}
+
+/** Hiên lát gạch tàu đỏ, có rêu ở mạch. */
+function createTerracottaPBR(): PBRTextureSet {
+  const size = 512;
+  const rng = mulberry32(155);
+  const [cCol, ctxCol] = makeCanvas(size, size);
+  const [cBmp, ctxBmp] = makeCanvas(size, size);
+  const [cRgh, ctxRgh] = makeCanvas(size, size);
+  if (ctxCol && ctxBmp && ctxRgh) {
+    ctxCol.fillStyle = '#3d4438';
+    ctxCol.fillRect(0, 0, size, size);
+    ctxBmp.fillStyle = '#2c2c2c';
+    ctxBmp.fillRect(0, 0, size, size);
+    ctxRgh.fillStyle = '#c8c8c8';
+    ctxRgh.fillRect(0, 0, size, size);
+    const n = 8;
+    const t = size / n;
+    for (let gy = 0; gy < n; gy++) {
+      for (let gx = 0; gx < n; gx++) {
+        const v = (rng() - 0.5) * 34;
+        ctxCol.fillStyle = `rgb(${Math.round(138 + v)},${Math.round(74 + v * 0.6)},${Math.round(54 + v * 0.45)})`;
+        ctxCol.fillRect(gx * t + 2, gy * t + 2, t - 4, t - 4);
+        ctxCol.fillStyle = 'rgba(255,220,190,0.08)';
+        ctxCol.fillRect(gx * t + 3, gy * t + 3, t - 6, 3);
+        ctxBmp.fillStyle = '#cfcfcf';
+        ctxBmp.fillRect(gx * t + 2, gy * t + 2, t - 4, t - 4);
+        const rv = Math.round(90 + rng() * 70);
+        ctxRgh.fillStyle = `rgb(${rv},${rv},${rv})`;
+        ctxRgh.fillRect(gx * t + 2, gy * t + 2, t - 4, t - 4);
+      }
+    }
+  }
+  return {
+    map: finalizeTexture(cCol, true, 5, 0.86),
+    bumpMap: finalizeTexture(cBmp, false, 5, 0.86),
+    roughnessMap: finalizeTexture(cRgh, false, 5, 0.86)
+  };
+}
+
+/** Bạt che hiên sọc xanh trắng. */
+function createAwningTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(256, 64);
+  if (ctx) {
+    ctx.fillStyle = '#e8e6d8';
+    ctx.fillRect(0, 0, 256, 64);
+    ctx.fillStyle = '#1b6f6a';
+    for (let x = 0; x < 256; x += 64) ctx.fillRect(x, 0, 32, 64);
+  }
+  return finalizeTexture(c, true, 2, 1);
 }
 
 function createWetAlleyAsphaltPBR(): PBRTextureSet {
@@ -446,9 +622,9 @@ function createCorrugatedRoofPBR(): PBRTextureSet {
     for (let i = 0; i < ribs; i++) {
       const x = i * rw;
       const gc = ctxCol.createLinearGradient(x, 0, x + rw, 0);
-      gc.addColorStop(0, '#2a2626');
-      gc.addColorStop(0.5, '#4c4643');
-      gc.addColorStop(1, '#231f1f');
+      gc.addColorStop(0, '#173f40');
+      gc.addColorStop(0.5, '#3b7d7a');
+      gc.addColorStop(1, '#123536');
       ctxCol.fillStyle = gc;
       ctxCol.fillRect(x, 0, rw, size);
 
@@ -512,161 +688,99 @@ function createBrushedSteelPBR(): PBRTextureSet {
 }
 
 function createSignboardTexture(): THREE.CanvasTexture {
-  const [c, ctx] = makeCanvas(768, 192);
-  if (ctx) {
-    // Nền gỗ sơn mài tối có vân gỗ nhẹ
-    const bg = ctx.createLinearGradient(0, 0, 0, 192);
-    bg.addColorStop(0, '#2a160c');
-    bg.addColorStop(0.5, '#1d0f08');
-    bg.addColorStop(1, '#140a05');
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, 768, 192);
-
-    for (let y = 0; y < 192; y += 6) {
-      ctx.fillStyle = y % 12 === 0 ? 'rgba(255,215,160,0.035)' : 'rgba(0,0,0,0.08)';
-      ctx.fillRect(0, y, 768, 3);
+  return createPaintedTexture(960, 196, (ctx) => {
+    ctx.fillStyle = '#0e5a5a';
+    ctx.fillRect(0, 0, 960, 196);
+    // Sơn cũ, chỗ đậm chỗ nhạt
+    for (let y = 0; y < 196; y += 7) {
+      ctx.fillStyle = y % 14 === 0 ? 'rgba(255,255,255,0.025)' : 'rgba(0,0,0,0.05)';
+      ctx.fillRect(0, y, 960, 4);
     }
-
-    // Khung chỉ đồng đôi tinh tế + đinh tán 4 góc
-    ctx.strokeStyle = '#d49a47';
-    ctx.lineWidth = 6;
-    ctx.strokeRect(12, 12, 744, 168);
-    ctx.strokeStyle = 'rgba(245,198,118,0.45)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(24, 24, 720, 144);
-
-    ctx.fillStyle = '#e7b563';
-    for (const [rx, ry] of [[34, 34], [734, 34], [34, 158], [734, 158]]) {
-      ctx.beginPath();
-      ctx.arc(rx, ry, 5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Chữ sơn son thếp vàng cổ điển
-    ctx.shadowColor = 'rgba(245, 158, 11, 0.55)';
-    ctx.shadowBlur = 14;
-    ctx.fillStyle = '#fdecc8';
-    ctx.font = '700 56px Georgia, "Times New Roman", serif';
+    ctx.strokeStyle = '#eef5f1';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(12, 12, 936, 172);
     ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('TIỆM ĂN ĐÊM HẺM NHỎ', 384, 78);
-
-    ctx.shadowBlur = 6;
-    ctx.fillStyle = '#e8a856';
-    ctx.font = '600 22px system-ui, -apple-system, sans-serif';
-    ctx.fillText('MIDNIGHT ALLEY BISTRO   ·   17:30 – 02:00', 384, 136);
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  return tex;
+    ctx.textBaseline = 'alphabetic';
+    fitFont(ctx, 'Tiệm Ăn Đêm Hẻm Nhỏ', 'Lalezar, sans-serif', 108, 860);
+    ctx.fillStyle = '#8c2018';
+    ctx.fillText('Tiệm Ăn Đêm Hẻm Nhỏ', 485, 119);
+    ctx.fillStyle = '#ffc928';
+    ctx.fillText('Tiệm Ăn Đêm Hẻm Nhỏ', 480, 114);
+    ctx.fillStyle = '#eef5f1';
+    fitFont(ctx, 'mì, phở, đồ nướng, mở từ chập tối', '"Patrick Hand", sans-serif', 42, 820);
+    ctx.fillText('mì, phở, đồ nướng, mở từ chập tối', 480, 163);
+  });
 }
 
 function createChalkMenuTexture(): THREE.CanvasTexture {
-  const [c, ctx] = makeCanvas(512, 256);
-  if (ctx) {
-    ctx.fillStyle = '#1b221e';
-    ctx.fillRect(0, 0, 512, 256);
-    ctx.strokeStyle = '#6b4226';
-    ctx.lineWidth = 14;
-    ctx.strokeRect(7, 7, 498, 242);
-
-    ctx.fillStyle = '#f5deb3';
-    ctx.font = '700 28px Georgia, serif';
+  return createPaintedTexture(512, 272, (ctx) => {
+    ctx.fillStyle = '#f4f3e8';
+    ctx.fillRect(0, 0, 512, 272);
+    ctx.fillStyle = '#d8352a';
+    ctx.fillRect(0, 0, 512, 64);
+    ctx.fillStyle = '#ffffff';
     ctx.textAlign = 'center';
-    ctx.fillText('THỰC ĐƠN ĐÊM KHUYA', 256, 52);
-
-    ctx.strokeStyle = 'rgba(245,222,179,0.45)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(64, 68);
-    ctx.lineTo(448, 68);
-    ctx.stroke();
-
-    ctx.textAlign = 'left';
-    ctx.font = '600 21px system-ui, sans-serif';
-    ctx.fillStyle = '#ece5d8';
-    const items = [
-      ['Phở Bò / Ramen Xá Xíu', '42 Xu'],
-      ['Xiên Nướng Than Hồng', '36 Xu'],
-      ['Gà Giòn / Há Cảo Chiên', '34 Xu'],
-      ['Trà Đào / Soda Hai Tầng', '28 Xu']
+    ctx.font = '400 48px Lalezar, sans-serif';
+    ctx.fillText('Thực đơn', 256, 49);
+    // Giá thấp nhất của từng bếp, khớp với trang Thực đơn trong sổ.
+    const items: readonly (readonly [string, string])[] = [
+      ['Mì, phở, miến', '28k'],
+      ['Xiên, bò cuộn, bánh mì', '18k'],
+      ['Gà, há cảo, khoai', '20k'],
+      ['Trà, soda', '20k']
     ];
+    ctx.font = '400 36px "Patrick Hand", sans-serif';
     items.forEach(([name, price], i) => {
-      const y = 108 + i * 36;
-      ctx.fillStyle = '#ece5d8';
-      ctx.fillText(name!, 48, y);
-      ctx.fillStyle = '#f3b75c';
-      ctx.textAlign = 'right';
-      ctx.fillText(price!, 464, y);
+      const y = 110 + i * 46;
+      ctx.fillStyle = '#14231f';
       ctx.textAlign = 'left';
+      ctx.fillText(name, 28, y);
+      ctx.fillStyle = '#b3241b';
+      ctx.textAlign = 'right';
+      ctx.fillText(price, 484, y);
     });
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  return tex;
+  });
 }
 
-function createVerticalNeonTexture(
-  lines: readonly string[],
-  bgHex: string,
-  borderHex: string,
-  textHex: string
-): THREE.CanvasTexture {
-  const [c, ctx] = makeCanvas(160, 448);
-  if (ctx) {
-    ctx.fillStyle = bgHex;
+/** Hộp đèn mica dựng dọc, mỗi từ một hàng. */
+function createLightboxTexture(lines: readonly string[], face: string, ink: string): THREE.CanvasTexture {
+  return createPaintedTexture(160, 448, (ctx) => {
+    ctx.fillStyle = face;
     ctx.fillRect(0, 0, 160, 448);
-    ctx.strokeStyle = borderHex;
-    ctx.lineWidth = 8;
-    ctx.shadowColor = borderHex;
-    ctx.shadowBlur = 18;
-    ctx.strokeRect(12, 12, 136, 424);
-
-    ctx.fillStyle = textHex;
-    ctx.shadowColor = textHex;
-    ctx.shadowBlur = 16;
-    ctx.font = '800 54px system-ui, sans-serif';
+    // Bóng đèn tuýp bên trong hắt ra giữa sáng, mép tối
+    const glow = ctx.createLinearGradient(0, 0, 160, 0);
+    glow.addColorStop(0, 'rgba(0,0,0,0.34)');
+    glow.addColorStop(0.5, 'rgba(255,255,255,0.12)');
+    glow.addColorStop(1, 'rgba(0,0,0,0.34)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, 160, 448);
+    ctx.fillStyle = ink;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const step = 360 / Math.max(1, lines.length);
+    const step = 400 / Math.max(1, lines.length);
     lines.forEach((line, idx) => {
-      ctx.fillText(line, 80, 62 + step * (idx + 0.42));
+      fitFont(ctx, line, 'Lalezar, sans-serif', Math.min(104, step * 0.92), 132);
+      ctx.fillText(line, 80, 34 + step * (idx + 0.5));
     });
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  });
 }
 
 function createNorenFabricTexture(): THREE.CanvasTexture {
-  const [c, ctx] = makeCanvas(256, 256);
-  if (ctx) {
+  return createPaintedTexture(384, 142, (ctx) => {
     ctx.fillStyle = '#1b2c52';
-    ctx.fillRect(0, 0, 256, 256);
-    // Thớ vải thô đan chéo nhẹ
-    for (let i = 0; i < 256; i += 4) {
+    ctx.fillRect(0, 0, 384, 142);
+    for (let i = 0; i < 384; i += 4) {
       ctx.fillStyle = 'rgba(255,255,255,0.03)';
-      ctx.fillRect(0, i, 256, 1);
-      ctx.fillRect(i, 0, 1, 256);
+      ctx.fillRect(0, i, 384, 1);
+      ctx.fillRect(i, 0, 1, 142);
     }
-    // Huy hiệu tối giản màu kem in tay trên từng lá rèm
-    ctx.strokeStyle = '#efe3cc';
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.arc(128, 124, 52, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.fillStyle = '#efe3cc';
-    ctx.font = '700 48px Georgia, serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('ĐÊM', 128, 126);
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+    // Đường chỉ khâu tay chạy theo mép vải
+    ctx.strokeStyle = '#d9dfe8';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([12, 9]);
+    ctx.strokeRect(14, 14, 356, 114);
+    ctx.setLineDash([]);
+  });
 }
 
 function createSteamSpriteTexture(): THREE.CanvasTexture {
@@ -763,36 +877,43 @@ function createBambooRugTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function createSlattedWoodPBR(): PBRTextureSet {
+function createTwoToneWallPBR(): PBRTextureSet {
   const size = 256;
+  const rng = mulberry32(412);
   const [cCol, ctxCol] = makeCanvas(size, size);
   const [cBmp, ctxBmp] = makeCanvas(size, size);
   const [cRgh, ctxRgh] = makeCanvas(size, size);
   if (ctxCol && ctxBmp && ctxRgh) {
-    ctxCol.fillStyle = '#1e120a';
+    ctxCol.fillStyle = '#c9ad63';
     ctxCol.fillRect(0, 0, size, size);
-    ctxBmp.fillStyle = '#151515';
+    ctxCol.fillStyle = '#2b7a74';
+    ctxCol.fillRect(0, size * 0.5, size, size * 0.5);
+    ctxCol.fillStyle = '#e9e2c8';
+    ctxCol.fillRect(0, size * 0.485, size, size * 0.022);
+    ctxBmp.fillStyle = '#808080';
     ctxBmp.fillRect(0, 0, size, size);
-    ctxRgh.fillStyle = '#b4b4b4';
+    ctxRgh.fillStyle = '#d8d8d8';
     ctxRgh.fillRect(0, 0, size, size);
-    const slats = 16;
-    const sw = size / slats;
-    for (let i = 0; i < slats; i++) {
-      const x = i * sw;
-      const g = ctxCol.createLinearGradient(x, 0, x + sw, 0);
-      g.addColorStop(0, '#3a2214');
-      g.addColorStop(0.5, '#683f24');
-      g.addColorStop(1, '#321c10');
-      ctxCol.fillStyle = g;
-      ctxCol.fillRect(x + 2, 0, sw - 4, size);
-      ctxBmp.fillStyle = '#eaeaea';
-      ctxBmp.fillRect(x + 2, 0, sw - 4, size);
+    // Vôi loang, vài chỗ bong lộ hồ
+    for (let i = 0; i < 260; i++) {
+      const x = rng() * size;
+      const y = rng() * size;
+      ctxCol.fillStyle = rng() > 0.5 ? 'rgba(255,250,230,0.05)' : 'rgba(30,24,16,0.06)';
+      ctxCol.beginPath();
+      ctxCol.arc(x, y, 5 + rng() * 22, 0, Math.PI * 2);
+      ctxCol.fill();
+    }
+    for (let i = 0; i < 7; i++) {
+      ctxCol.fillStyle = 'rgba(205,196,176,0.6)';
+      ctxCol.beginPath();
+      ctxCol.ellipse(rng() * size, size * (0.55 + rng() * 0.42), 3 + rng() * 9, 2 + rng() * 5, rng() * 3, 0, Math.PI * 2);
+      ctxCol.fill();
     }
   }
   return {
-    map: finalizeTexture(cCol, true, 3, 1),
-    bumpMap: finalizeTexture(cBmp, false, 3, 1),
-    roughnessMap: finalizeTexture(cRgh, false, 3, 1)
+    map: finalizeTexture(cCol, true, 1, 1),
+    bumpMap: finalizeTexture(cBmp, false, 1, 1),
+    roughnessMap: finalizeTexture(cRgh, false, 1, 1)
   };
 }
 
@@ -811,21 +932,21 @@ function createShojiWindowTexture(): THREE.CanvasTexture {
 
     // Các nan chớp gỗ xanh rêu nằm ngang
     for (let y = 14; y < 242; y += 16) {
-      ctx.fillStyle = '#2c4c3e';
+      ctx.fillStyle = '#1f6b66';
       ctx.fillRect(14, y, 228, 10);
-      ctx.fillStyle = '#3c6654';
+      ctx.fillStyle = '#3f938b';
       ctx.fillRect(14, y, 228, 3);
       ctx.fillStyle = 'rgba(255, 222, 148, 0.72)';
       ctx.fillRect(18, y + 10, 220, 4);
     }
 
     // Khung gỗ đôi cổ điển + đố giữa
-    ctx.strokeStyle = '#233c31';
+    ctx.strokeStyle = '#174f4c';
     ctx.lineWidth = 14;
     ctx.strokeRect(7, 7, 242, 242);
-    ctx.fillStyle = '#233c31';
+    ctx.fillStyle = '#174f4c';
     ctx.fillRect(122, 0, 12, 256);
-    ctx.fillStyle = '#1b2e26';
+    ctx.fillStyle = '#0f3a38';
     ctx.fillRect(114, 124, 28, 10);
   }
   const tex = new THREE.CanvasTexture(c);
@@ -837,8 +958,7 @@ function createShojiWindowTexture(): THREE.CanvasTexture {
  * Kính tủ xe Phở truyền thống Việt Nam có khung nhôm bạc và chữ đỏ-vàng hoài cổ.
  */
 function createPhoCabinetDecalTexture(): THREE.CanvasTexture {
-  const [c, ctx] = makeCanvas(256, 256);
-  if (ctx) {
+  return createPaintedTexture(256, 256, (ctx) => {
     const glassGrad = ctx.createLinearGradient(0, 0, 0, 256);
     glassGrad.addColorStop(0, 'rgba(255, 245, 220, 0.34)');
     glassGrad.addColorStop(0.55, 'rgba(248, 210, 150, 0.16)');
@@ -868,18 +988,15 @@ function createPhoCabinetDecalTexture(): THREE.CanvasTexture {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#fde047';
-    ctx.font = 'bold 28px Georgia, serif';
-    ctx.fillText('PHỞ ĐÊM', 128, 47);
+    ctx.font = '400 46px Lalezar, sans-serif';
+    ctx.fillText('Phở, mì', 128, 51);
 
     ctx.fillStyle = 'rgba(127, 29, 29, 0.88)';
-    ctx.fillRect(36, 186, 184, 38);
+    ctx.fillRect(36, 186, 184, 42);
     ctx.fillStyle = '#fef3c7';
-    ctx.font = 'bold 18px system-ui, sans-serif';
-    ctx.fillText('HỦ TIẾU · MÌ GIA', 128, 205);
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+    ctx.font = '400 30px "Patrick Hand", sans-serif';
+    ctx.fillText('hành để riêng', 128, 207);
+  });
 }
 
 /**
@@ -1019,60 +1136,47 @@ export function createBistroPBRBundle(lowQuality = false): BistroPBRBundle {
 
 function buildBistroPBRBundle(initialLowQuality: boolean): BistroPBRBundle {
   const disposables: (THREE.Texture | THREE.Material)[] = [];
+  const trackTex = <T extends THREE.Texture>(tex: T): T => {
+    tex.userData['shared'] = true;
+    disposables.push(tex);
+    return tex;
+  };
   const trackSet = (s: PBRTextureSet): PBRTextureSet => {
-    disposables.push(s.map, s.bumpMap, s.roughnessMap);
+    trackTex(s.map);
+    trackTex(s.bumpMap);
+    trackTex(s.roughnessMap);
     return s;
   };
 
-  const floorSet = trackSet(createWoodPlankPBR(101, [122, 76, 44], 6, 4));
-  const patioSet = trackSet(createWoodPlankPBR(155, [86, 56, 36], 5, 2));
+  const floorSet = trackSet(createCementTileFloorPBR());
+  const patioSet = trackSet(createTerracottaPBR());
   const tableSet = trackSet(createWoodPlankPBR(202, [142, 92, 52], 1.4, 1.4));
   const darkWoodSet = trackSet(createWoodPlankPBR(303, [62, 38, 22], 2.5, 2));
-  const slattedSet = trackSet(createSlattedWoodPBR());
+  const slattedSet = trackSet(createTwoToneWallPBR());
   const asphaltSet = trackSet(createWetAlleyAsphaltPBR());
   const tileSet = trackSet(createKitchenTilePBR());
   const plasterSet = trackSet(createAlleyPlasterPBR());
   const roofSet = trackSet(createCorrugatedRoofPBR());
   const steelSet = trackSet(createBrushedSteelPBR());
 
-  const bambooRugTex = createBambooRugTexture();
-  const shojiTex = createShojiWindowTexture();
-  const phoCabinetTex = createPhoCabinetDecalTexture();
-  const vietTileTex = createVietTileDadoTexture();
-  const fridgeTex = createFridgeDisplayTexture();
-  const lightPoolTex = createWarmLightPoolTexture();
-  const norenTex = createNorenFabricTexture();
-  const signboardTex = createSignboardTexture();
-  const chalkMenuTex = createChalkMenuTexture();
-  const steamSpriteTex = createSteamSpriteTexture();
-  const glowSpriteTex = createGlowSpriteTexture();
-  const rippleSpriteTex = createRippleSpriteTexture();
-  const contactShadowTex = createContactShadowTexture();
-  const neonPho = createVerticalNeonTexture(['PHỞ', 'ĐÊM', 'NÓNG'], '#0c1a2e', '#38bdf8', '#e0f2fe');
-  const neonRamen = createVerticalNeonTexture(['MÌ', 'GIA', '24H'], '#290d16', '#fb7185', '#ffe4e6');
-  const neonAlley = createVerticalNeonTexture(['HẺM', 'NHỎ'], '#231608', '#f59e0b', '#fef3c7');
-  const neonBunBo = createVerticalNeonTexture(['BÚN', 'BÒ', 'HUẾ'], '#14261c', '#4ade80', '#dcfce7');
-  const neonTraDa = createVerticalNeonTexture(['TRÀ', 'ĐÀO', 'ĐÊM'], '#24142e', '#c084fc', '#f3e8ff');
-  disposables.push(
-    bambooRugTex,
-    shojiTex,
-    phoCabinetTex,
-    vietTileTex,
-    fridgeTex,
-    lightPoolTex,
-    norenTex,
-    signboardTex,
-    chalkMenuTex,
-    steamSpriteTex,
-    glowSpriteTex,
-    rippleSpriteTex,
-    contactShadowTex,
-    neonPho,
-    neonRamen,
-    neonAlley,
-    neonBunBo,
-    neonTraDa
-  );
+  const bambooRugTex = trackTex(createBambooRugTexture());
+  const shojiTex = trackTex(createShojiWindowTexture());
+  const phoCabinetTex = trackTex(createPhoCabinetDecalTexture());
+  const vietTileTex = trackTex(createVietTileDadoTexture());
+  const fridgeTex = trackTex(createFridgeDisplayTexture());
+  const lightPoolTex = trackTex(createWarmLightPoolTexture());
+  const norenTex = trackTex(createNorenFabricTexture());
+  const signboardTex = trackTex(createSignboardTexture());
+  const chalkMenuTex = trackTex(createChalkMenuTexture());
+  const steamSpriteTex = trackTex(createSteamSpriteTexture());
+  const glowSpriteTex = trackTex(createGlowSpriteTexture());
+  const rippleSpriteTex = trackTex(createRippleSpriteTexture());
+  const contactShadowTex = trackTex(createContactShadowTexture());
+  const neonPho = trackTex(createLightboxTexture(['Phở', 'Bò'], '#d8352a', '#fff6d8'));
+  const neonRamen = trackTex(createLightboxTexture(['Hủ', 'Tiếu'], '#ffc928', '#a3231a'));
+  const neonAlley = trackTex(createLightboxTexture(['Sửa', 'Xe'], '#eef3ee', '#1f3a93'));
+  const neonBunBo = trackTex(createLightboxTexture(['Bún', 'Bò', 'Huế'], '#0f6b4f', '#ffe27a'));
+  const neonTraDa = trackTex(createLightboxTexture(['Trà', 'Đá'], '#2b6fb0', '#ffffff'));
 
   const woodFloorMat = markShared(
     new THREE.MeshStandardMaterial({
@@ -1122,6 +1226,27 @@ function buildBistroPBRBundle(initialLowQuality: boolean): BistroPBRBundle {
       roughness: 0.72,
       metalness: 0.04
     })
+  );
+  const limewashMat = markShared(
+    new THREE.MeshStandardMaterial({
+      color: 0xc9ad63,
+      bumpMap: plasterSet.bumpMap,
+      bumpScale: 0.03,
+      roughness: 0.94,
+      metalness: 0
+    })
+  );
+  const paintedWoodMat = markShared(
+    new THREE.MeshStandardMaterial({
+      color: 0x237069,
+      bumpMap: tableSet.bumpMap,
+      bumpScale: 0.012,
+      roughness: 0.62,
+      metalness: 0.02
+    })
+  );
+  const awningMat = markShared(
+    new THREE.MeshStandardMaterial({ map: trackTex(createAwningTexture()), roughness: 0.9, metalness: 0, side: THREE.DoubleSide })
   );
   const bambooRugMat = markShared(
     new THREE.MeshStandardMaterial({
@@ -1273,6 +1398,9 @@ function buildBistroPBRBundle(initialLowQuality: boolean): BistroPBRBundle {
     tableWoodMat,
     darkTimberMat,
     slattedWoodMat,
+    limewashMat,
+    paintedWoodMat,
+    awningMat,
     bambooRugMat,
     wetAsphaltMat,
     kitchenTileMat,
@@ -1339,6 +1467,7 @@ function buildBistroPBRBundle(initialLowQuality: boolean): BistroPBRBundle {
           activeAnisotropy = prevAniso;
           normalMaps[idx] = nm;
           disposables.push(nm);
+          entry.set.bumpCanvas = undefined;
         }
         if (nm) {
           nm.anisotropy = aniso;
@@ -1361,6 +1490,9 @@ function buildBistroPBRBundle(initialLowQuality: boolean): BistroPBRBundle {
     tableWoodMat,
     darkTimberMat,
     slattedWoodMat,
+    limewashMat,
+    paintedWoodMat,
+    awningMat,
     bambooRugMat,
     wetAsphaltMat,
     kitchenTileMat,

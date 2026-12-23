@@ -5,6 +5,7 @@ import {
   DECOR_UPGRADES_CONFIG,
   LEVEL_XP_THRESHOLDS
 } from '../data/DecorUpgradesConfig.ts';
+import { dishFullName } from '../data/DishNames.ts';
 import {
   DRINK_LIQUIDS,
   DRINK_TOPPINGS,
@@ -39,45 +40,39 @@ export const MAX_TRAY_ITEMS = 4;
 export const ACHIEVEMENTS_CONFIG: readonly AchievementDef[] = [
   {
     id: 'first_bowl',
-    title: 'Bát Mì Đầu Tiên',
-    description: 'Phục vụ đạt chuẩn vị khách đêm đầu tiên của quán.',
-    rewardCoins: 25,
-    icon: '🍜'
+    title: 'Tô đầu tiên',
+    description: 'Có người ăn hết và khen ngon.',
+    rewardCoins: 25
   },
   {
     id: 'night_owl_3',
-    title: 'Chủ Quán Thâu Đêm',
-    description: 'Giữ ánh đèn hẻm nhỏ sáng tới Đêm thứ 3.',
-    rewardCoins: 60,
-    icon: '🌙'
+    title: 'Đêm thứ ba',
+    description: 'Đêm thứ ba quán vẫn sáng đèn.',
+    rewardCoins: 60
   },
   {
     id: 'hot_streak_5',
-    title: 'Tay Bếp Thần Tốc',
-    description: 'Đạt chuỗi phục vụ hài lòng liên tiếp x5.',
-    rewardCoins: 80,
-    icon: '🔥'
+    title: 'Năm người liền',
+    description: 'Năm khách liên tiếp đều vui.',
+    rewardCoins: 80
   },
   {
     id: 'perfectionist_10',
-    title: 'Chuẩn Vị 10/10',
-    description: 'Đạt 10 đơn hàng hoàn hảo (>= 90% độ chuẩn).',
-    rewardCoins: 100,
-    icon: '⭐'
+    title: 'Đúng ý mười lần',
+    description: 'Mười lần nấu trúng y món khách muốn.',
+    rewardCoins: 100
   },
   {
     id: 'cozy_decorator',
-    title: 'Hẻm Nhỏ Ấm Cúng',
-    description: 'Trang bị ít nhất 4 món Decor hoặc Thiết bị bếp.',
-    rewardCoins: 120,
-    icon: '🏮'
+    title: 'Ra dáng cái quán',
+    description: 'Sắm được bốn món cho quán.',
+    rewardCoins: 120
   },
   {
     id: 'four_stations_master',
-    title: 'Bậc Thầy 4 Trạm',
-    description: 'Đạt Cấp 12 mở khóa trọn vẹn cả 4 Trạm bếp.',
-    rewardCoins: 200,
-    icon: '👑'
+    title: 'Đủ bốn bếp',
+    description: 'Tay nghề bậc 12, bếp nào cũng đỏ lửa.',
+    rewardCoins: 200
   }
 ];
 
@@ -111,7 +106,8 @@ export function computeLevelFromXp(xp: number): number {
 }
 
 export function getNextLevelXp(level: number): number {
-  const idx = Math.min(Math.max(level, 1), LEVEL_XP_THRESHOLDS.length - 1);
+  const safeLv = Number.isFinite(level) ? Math.floor(level) : 1;
+  const idx = Math.min(Math.max(safeLv, 1), LEVEL_XP_THRESHOLDS.length - 1);
   return LEVEL_XP_THRESHOLDS[idx] ?? LEVEL_XP_THRESHOLDS[LEVEL_XP_THRESHOLDS.length - 1] ?? 2520;
 }
 
@@ -173,7 +169,8 @@ export function stepFryerHeat(
   const dt = clampDeltaTime(rawDtSec);
   const base = Number.isFinite(currentHeat) && currentHeat >= 0 ? currentHeat : 0;
   const next = Math.min(120, base + dt * ratePerSec);
-  if (autoLiftFryer && next >= 82) {
+  // Chỉ tự nhấc giỏ khi tiến từ dưới 82% lên điểm vàng, không kéo ngược món đã cháy (>90%) về 82%
+  if (autoLiftFryer && base < 82 && next >= 82) {
     return { nextHeat: 82, shouldAutoLift: true };
   }
   return { nextHeat: next, shouldAutoLift: false };
@@ -186,18 +183,19 @@ export function evaluateHeatQuality(
   goldenZoneBonus: number
 ): { scoreRatio: number; status: HeatStatus; minZ: number; maxZ: number } {
   const safeHeat = Number.isFinite(heat) ? heat : 0;
-  const minZ = Math.max(40, idealMin - goldenZoneBonus * 0.5);
-  const maxZ = Math.min(105, idealMax + goldenZoneBonus * 0.5);
+  const safeBonus = Number.isFinite(goldenZoneBonus) ? Math.max(0, goldenZoneBonus) : 0;
+  const minZ = Math.max(40, idealMin - safeBonus * 0.5);
+  const maxZ = Math.min(105, idealMax + safeBonus * 0.5);
   if (safeHeat >= minZ && safeHeat <= maxZ) {
     return { scoreRatio: 1.0, status: 'golden', minZ, maxZ };
   }
   if (safeHeat < minZ) {
-    const ratio = Math.max(0.25, (safeHeat / minZ) * 0.75);
+    const ratio = Math.max(0, Math.min(0.62, (safeHeat / minZ) * 0.62));
     return { scoreRatio: ratio, status: 'raw', minZ, maxZ };
   }
-  // Quá lửa
+  // Quá lửa: cháy càng nặng điểm càng tụt nhanh về 0
   const over = safeHeat - maxZ;
-  const ratio = Math.max(0.15, 0.8 - over * 0.025);
+  const ratio = Math.max(0, 0.58 - over * 0.032);
   return { scoreRatio: ratio, status: 'burnt', minZ, maxZ };
 }
 
@@ -247,8 +245,9 @@ function scoreNoodleDish(
     if (!reqSet.has(t)) extras++;
   }
   const topRatio = reqSet.size > 0 ? hits / reqSet.size : 1;
-  const toppingScore = Math.max(0, Math.round(topRatio * 30 - extras * 8));
-  return Math.min(100, score + toppingScore);
+  const rawTopScore = Math.round(topRatio * 30 - extras * 8);
+  const toppingScore = Math.max(-16, rawTopScore);
+  return Math.max(0, Math.min(100, score + toppingScore));
 }
 
 function scoreGrillDish(
@@ -257,14 +256,23 @@ function scoreGrillDish(
   goldenZoneBonus: number
 ): number {
   let score = 0;
-  if (p.base === r.base) score += 35;
-  if (p.glaze === r.glaze) score += 20;
+  if (p.base === r.base) score += 30;
+  if (p.glaze === r.glaze) score += 15;
   if (p.sesame === r.sesame) score += 10;
 
   const sideA = evaluateHeatQuality(p.sideAHeat, 68, 88, goldenZoneBonus);
   const sideB = evaluateHeatQuality(p.sideBHeat, 68, 88, goldenZoneBonus);
-  const heatScore = Math.round(((sideA.scoreRatio + sideB.scoreRatio) * 0.5) * 35);
-  return Math.min(100, score + heatScore);
+  const heatScore = Math.round(((sideA.scoreRatio + sideB.scoreRatio) * 0.5) * 45);
+  const total = Math.min(100, score + heatScore);
+  // Cháy cả 2 mặt hoặc cháy nặng (>=98) một mặt không thể đạt chuẩn phục vụ
+  if (
+    (sideA.status === 'burnt' && sideB.status === 'burnt') ||
+    (sideA.status === 'burnt' && p.sideAHeat >= 98) ||
+    (sideB.status === 'burnt' && p.sideBHeat >= 98)
+  ) {
+    return Math.min(54, total);
+  }
+  return total;
 }
 
 function scoreFryerDish(
@@ -273,12 +281,16 @@ function scoreFryerDish(
   goldenZoneBonus: number
 ): number {
   let score = 0;
-  if (p.base === r.base) score += 40;
-  if (p.coat === r.coat) score += 25;
+  if (p.base === r.base) score += 35;
+  if (p.coat === r.coat) score += 20;
 
   const fry = evaluateHeatQuality(p.fryHeat, 70, 90, goldenZoneBonus);
-  const heatScore = Math.round(fry.scoreRatio * 35);
-  return Math.min(100, score + heatScore);
+  const heatScore = Math.round(fry.scoreRatio * 45);
+  const total = Math.min(100, score + heatScore);
+  if (fry.status === 'burnt' && p.fryHeat >= 98) {
+    return Math.min(54, total);
+  }
+  return total;
 }
 
 function scoreDrinkDish(
@@ -290,6 +302,7 @@ function scoreDrinkDish(
   if (p.hasIce === r.hasIce) score += 15;
   if (p.topping === r.topping) score += 20;
   if (p.sealed) score += 20;
+  else return Math.min(55, score);
   return Math.min(100, score);
 }
 
@@ -320,7 +333,7 @@ export function evaluateTrayAgainstOrder(
       comboBonusCoins: 0,
       vipBonusCoins: 0,
       earnedXp: 0,
-      feedbackText: 'Khay đang trống! Hãy chế biến món đặt lên khay trước khi giao.'
+      feedbackText: 'Tay đang trống.'
     };
   }
 
@@ -333,9 +346,10 @@ export function evaluateTrayAgainstOrder(
 
   function search(reqIdx: number, accScore: number, accMatched: number): void {
     if (reqIdx >= totalRequested) {
+      // Ưu tiên số món khớp chuẩn (>=65%) trước để không bao giờ đánh rớt khay Combo hợp lệ
       if (
-        accScore > bestTotalScore ||
-        (accScore === bestTotalScore && accMatched > bestMatchedCount)
+        accMatched > bestMatchedCount ||
+        (accMatched === bestMatchedCount && accScore > bestTotalScore)
       ) {
         bestTotalScore = accScore;
         bestMatchedCount = accMatched;
@@ -381,14 +395,14 @@ export function evaluateTrayAgainstOrder(
       if (dishScore >= 65) {
         matchedRequestedIndices.push(rIdx);
         matchedTrayIndices.push(tIdx);
-      }
-      if (prepared.station === 'grill') {
-        const sA = evaluateHeatQuality(prepared.sideAHeat, 68, 88, bonuses.goldenZoneBonus);
-        const sB = evaluateHeatQuality(prepared.sideBHeat, 68, 88, bonuses.goldenZoneBonus);
-        if (sA.status === 'golden' && sB.status === 'golden') goldenZoneHits += 1;
-      } else if (prepared.station === 'fryer') {
-        const fr = evaluateHeatQuality(prepared.fryHeat, 70, 90, bonuses.goldenZoneBonus);
-        if (fr.status === 'golden') goldenZoneHits += 1;
+        if (prepared.station === 'grill') {
+          const sA = evaluateHeatQuality(prepared.sideAHeat, 68, 88, bonuses.goldenZoneBonus);
+          const sB = evaluateHeatQuality(prepared.sideBHeat, 68, 88, bonuses.goldenZoneBonus);
+          if (sA.status === 'golden' && sB.status === 'golden') goldenZoneHits += 1;
+        } else if (prepared.station === 'fryer') {
+          const fr = evaluateHeatQuality(prepared.fryHeat, 70, 90, bonuses.goldenZoneBonus);
+          if (fr.status === 'golden') goldenZoneHits += 1;
+        }
       }
     }
   }
@@ -399,7 +413,10 @@ export function evaluateTrayAgainstOrder(
   const accuracyScore = Math.max(0, Math.min(100, Math.round(rawAvg - extraItemsPenalty)));
   const isPass = accuracyScore >= 60 && bestMatchedCount === totalRequested;
 
-  const baseOrderValue = reqItems.reduce((sum, item) => sum + item.basePrice, 0);
+  const baseOrderValue = reqItems.reduce(
+    (sum, item) => sum + (Number.isFinite(item.basePrice) && item.basePrice > 0 ? item.basePrice : 0),
+    0
+  );
   if (!isPass) {
     const consolation = accuracyScore >= 35 ? Math.max(4, Math.round(baseOrderValue * 0.2)) : 0;
     return {
@@ -417,15 +434,17 @@ export function evaluateTrayAgainstOrder(
       earnedXp: consolation > 0 ? 4 : 1,
       feedbackText:
         bestMatchedCount < totalRequested
-          ? `Thiếu món hoặc sai món trong đơn (${bestMatchedCount}/${totalRequested} món đạt)!`
-          : 'Món chưa đúng công thức hoặc canh lửa bị sống/khét!'
+          ? 'Thiếu hoặc nhầm món.'
+          : 'Món chưa đúng ý khách.'
     };
   }
 
   const earnedCoins = Math.round(baseOrderValue * (0.75 + (accuracyScore / 100) * 0.35));
+  const safeMaxPat = Number.isFinite(order.maxPatienceSec) ? order.maxPatienceSec : 0;
+  const safeRemPat = Number.isFinite(order.remainingPatienceSec) ? order.remainingPatienceSec : safeMaxPat * 0.5;
   const patienceRatio =
-    order.maxPatienceSec > 0
-      ? Math.max(0, Math.min(1, order.remainingPatienceSec / order.maxPatienceSec))
+    safeMaxPat > 0
+      ? Math.max(0, Math.min(1, safeRemPat / safeMaxPat))
       : 0.5;
 
   const goldenTipBonus = goldenZoneHits * 4;
@@ -437,13 +456,11 @@ export function evaluateTrayAgainstOrder(
   const vipBonusCoins = Boolean(order.isVip) && accuracyScore >= 90 ? Math.round(earnedCoins * 0.5) : 0;
   const earnedXp = Math.round(14 + totalRequested * 9 + (accuracyScore >= 90 ? 8 : 2) + (vipBonusCoins > 0 ? 10 : 0));
 
-  let feedbackText = 'Ngon vừa miệng! Khách hài lòng gật đầu.';
+  let feedbackText = 'Khách ăn ngon.';
   if (vipBonusCoins > 0) {
-    feedbackText = '👑 KHÁCH VIP TÂM ĐẮC! Phục vụ xuất sắc nhận thưởng x1.5 doanh thu!';
+    feedbackText = 'Khách đặc biệt ăn rất ưng.';
   } else if (accuracyScore >= 92) {
-    feedbackText = order.isCombo
-      ? 'COMBO HOÀN HẢO! Nóng - Giòn - Mát chuẩn vị 10/10 (+25% Thưởng Combo)!'
-      : 'TUYỆT HẢO! Hương vị & độ lửa chuẩn bậc thầy quán đêm!';
+    feedbackText = 'Đúng y món khách muốn.';
   }
 
   return {
@@ -468,6 +485,14 @@ function pickRandom<T>(arr: readonly T[], rng: () => number): T {
   return arr[idx]!;
 }
 
+type WithoutLabel<T> = T extends RequestedDish ? Omit<T, 'label'> : never;
+
+function withLabel(dish: WithoutLabel<RequestedDish>): RequestedDish {
+  const full: RequestedDish = { ...dish, label: '' };
+  full.label = dishFullName(full, 'vi');
+  return full;
+}
+
 export function buildRequestedDishForStation(station: StationId, rng: () => number = Math.random): RequestedDish {
   if (station === 'noodle') {
     const base = pickRandom(NOODLE_BASES, rng);
@@ -477,63 +502,57 @@ export function buildRequestedDishForStation(station: StationId, rng: () => numb
     const desiredCount = countRoll < 0.28 ? 1 : countRoll < 0.65 ? 2 : countRoll < 0.9 ? 3 : 4;
     const pool = [...NOODLE_TOPPINGS];
     const picked: NoodleToppingId[] = [];
-    const pickedNames: string[] = [];
     let topPrice = 0;
     for (let i = 0; i < desiredCount && pool.length > 0; i++) {
-      const idx = Math.floor(rng() * pool.length);
+      const idx = Math.min(pool.length - 1, Math.max(0, Math.floor(rng() * pool.length)));
       const t = pool.splice(idx, 1)[0]!;
       picked.push(t.id);
-      pickedNames.push(t.name);
       topPrice += t.price;
     }
-    return {
+    return withLabel({
       station: 'noodle',
       base: base.id,
       broth: broth.id,
       toppings: picked,
-      label: `${base.name} • ${broth.name} (${pickedNames.join(', ')})`,
       basePrice: base.price + broth.price + topPrice
-    };
+    });
   }
 
   if (station === 'grill') {
     const base = pickRandom(GRILL_BASES, rng);
     const glaze = pickRandom(GRILL_GLAZES, rng);
     const sesame = rng() >= 0.45;
-    return {
+    return withLabel({
       station: 'grill',
       base: base.id,
       glaze: glaze.id,
       sesame,
-      label: `${base.name} • ${glaze.name}${sesame ? ' + Rắc Mè' : ' (Không Mè)'}`,
       basePrice: base.price + glaze.price + (sesame ? 3 : 0)
-    };
+    });
   }
 
   if (station === 'fryer') {
     const base = pickRandom(FRYER_BASES, rng);
     const coat = pickRandom(FRYER_COATS, rng);
-    return {
+    return withLabel({
       station: 'fryer',
       base: base.id,
       coat: coat.id,
-      label: `${base.name} • ${coat.name}`,
       basePrice: base.price + coat.price
-    };
+    });
   }
 
   const liquid = pickRandom(DRINK_LIQUIDS, rng);
   const hasIce = rng() >= 0.25;
   const hasTop = rng() >= 0.25;
   const topObj = hasTop ? pickRandom(DRINK_TOPPINGS, rng) : null;
-  return {
+  return withLabel({
     station: 'drink',
     hasIce,
     liquid: liquid.id,
     topping: topObj ? topObj.id : null,
-    label: `${liquid.name} (${hasIce ? 'Có Đá' : 'Không Đá'}${topObj ? `, ${topObj.name}` : ', Không Topping'})`,
     basePrice: liquid.price + (topObj ? topObj.price : 0) + 4
-  };
+  });
 }
 
 let orderSeqCounter = 1;
@@ -546,18 +565,25 @@ export function generateCustomerOrder(
   sandboxUnlockAll: boolean,
   ownedUpgrades: readonly string[] = [],
   rng: () => number = Math.random,
-  excludeCustomerId?: string,
+  excludeCustomerId?: string | readonly string[],
   isVip = false,
   comboBias = false
 ): CustomerOrder {
   const unlocked = getUnlockedStations(level, sandboxUnlockAll);
   const bonuses = computeUpgradeBonuses(ownedUpgrades);
+  const hasLuckyCat = ownedUpgrades.includes('lucky_cat_gold');
   const vipPreferredIds = new Set(['chef_kenji', 'streamer_miu', 'musician_khoa', 'office_ha']);
   const basePool = isVip
     ? CUSTOMERS_STORY_CONFIG.filter((c) => vipPreferredIds.has(c.id))
     : CUSTOMERS_STORY_CONFIG;
-  const candidateCustomers = excludeCustomerId
-    ? basePool.filter((c) => c.id !== excludeCustomerId)
+  const excludedSet =
+    typeof excludeCustomerId === 'string'
+      ? new Set([excludeCustomerId])
+      : Array.isArray(excludeCustomerId)
+        ? new Set(excludeCustomerId)
+        : null;
+  const candidateCustomers = excludedSet
+    ? basePool.filter((c) => !excludedSet.has(c.id))
     : basePool;
   const customer = pickRandom(
     candidateCustomers.length > 0 ? candidateCustomers : CUSTOMERS_STORY_CONFIG,
@@ -568,16 +594,22 @@ export function generateCustomerOrder(
   let itemCount = 1;
   if (unlocked.length >= 2) {
     const roll = rng();
-    if (comboBias) {
-      if (unlocked.length >= 4 && roll > 0.45) {
-        itemCount = 3 + (rng() > 0.5 ? 1 : 0);
-      } else if (unlocked.length >= 3 && roll > 0.55) {
+    const boostCombo = comboBias || hasLuckyCat;
+    if (boostCombo) {
+      const t4 = comboBias ? 0.45 : 0.62;
+      const t3 = comboBias ? 0.55 : 0.68;
+      const t2 = comboBias ? 0.12 : 0.25;
+      if (unlocked.length >= 4 && roll > t4) {
+        itemCount = 3 + (rng() > (comboBias ? 0.5 : 0.58) ? 1 : 0);
+      } else if (unlocked.length >= 3 && roll > t3) {
         itemCount = 3;
-      } else if (roll > 0.12) {
+      } else if (roll > t2) {
         itemCount = 2;
       }
     } else if (unlocked.length >= 4 && roll > 0.72) {
       itemCount = 3 + (rng() > 0.65 ? 1 : 0); // 3 hoặc 4 món Combo đầy đủ Nóng - Nướng - Giòn - Mát
+    } else if (unlocked.length >= 3 && roll > 0.78) {
+      itemCount = 3;
     } else if (roll > 0.35) {
       itemCount = 2;
     }
@@ -639,7 +671,7 @@ export function generateNightQuests(
     {
       id: `q_perf_${nightNumber}`,
       kind: 'perfect_orders',
-      title: '2 đơn Hoàn Hảo (>=90%)',
+      title: 'Nấu đúng ý 2 khách',
       target: 2,
       progress: 0,
       rewardCoins: 35,
@@ -649,7 +681,7 @@ export function generateNightQuests(
     {
       id: `q_fast_${nightNumber}`,
       kind: 'fast_serve',
-      title: 'Giao nhanh 3 đơn (>55% kiên nhẫn)',
+      title: 'Mang món nhanh cho 3 khách',
       target: 3,
       progress: 0,
       rewardCoins: 32,
@@ -659,7 +691,7 @@ export function generateNightQuests(
     {
       id: `q_streak_${nightNumber}`,
       kind: 'streak_reach',
-      title: 'Đạt chuỗi hài lòng x3',
+      title: '3 khách vui liền nhau',
       target: 3,
       progress: 0,
       rewardCoins: 38,
@@ -672,7 +704,7 @@ export function generateNightQuests(
     candidates.push({
       id: `q_combo_${nightNumber}`,
       kind: 'combo_orders',
-      title: '2 Khay Combo đa món',
+      title: '2 khách gọi nhiều món',
       target: 2,
       progress: 0,
       rewardCoins: 52,
@@ -684,7 +716,7 @@ export function generateNightQuests(
     candidates.push({
       id: `q_gold_${nightNumber}`,
       kind: 'golden_heat',
-      title: '2 món chuẩn Golden Zone',
+      title: '2 món gắp đúng lúc vàng',
       target: 2,
       progress: 0,
       rewardCoins: 46,

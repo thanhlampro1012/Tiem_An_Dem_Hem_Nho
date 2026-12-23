@@ -10,7 +10,10 @@ declare global {
     };
     CrazyGames?: {
       SDK?: {
+        init?: () => Promise<void>;
         game?: {
+          loadingStart?: () => void;
+          loadingStop?: () => void;
           gameplayStart: () => void;
           gameplayStop: () => void;
           happytime: () => void;
@@ -30,6 +33,12 @@ declare global {
     Capacitor?: {
       isNativePlatform?: () => boolean;
       Plugins?: {
+        App?: {
+          addListener?: (
+            eventName: 'backButton',
+            listenerFunc: () => void
+          ) => Promise<{ remove: () => Promise<void> }>;
+        };
         Haptics?: {
           impact?: (opts: { style: 'LIGHT' | 'MEDIUM' | 'HEAVY' }) => Promise<void>;
           notification?: (opts: { type: 'SUCCESS' | 'WARNING' | 'ERROR' }) => Promise<void>;
@@ -78,6 +87,25 @@ export class PlatformBridge {
     };
   }
 
+  public bindHardwareBackButton(onBack: () => void): () => void {
+    if (typeof window === 'undefined') return () => {};
+    const capApp = window.Capacitor?.Plugins?.App;
+    if (!capApp?.addListener) return () => {};
+    let handle: { remove: () => Promise<void> } | null = null;
+    let disposed = false;
+    void capApp
+      .addListener('backButton', () => onBack())
+      .then((h) => {
+        if (disposed) void h.remove();
+        else handle = h;
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+      if (handle) void handle.remove();
+    };
+  }
+
   public async init(): Promise<void> {
     if (typeof window === 'undefined') return;
     if (window.PokiSDK) {
@@ -86,6 +114,15 @@ export class PlatformBridge {
         window.PokiSDK.gameLoadingFinished();
       } catch {
         // Tiếp tục chạy chế độ độc lập nếu PokiSDK đang ở môi trường dev
+      }
+    }
+    if (window.CrazyGames?.SDK) {
+      try {
+        window.CrazyGames.SDK.game?.loadingStart?.();
+        await window.CrazyGames.SDK.init?.();
+        window.CrazyGames.SDK.game?.loadingStop?.();
+      } catch {
+        // Bỏ qua nếu đang chạy cục bộ không có khung CrazyGames
       }
     }
     const statusBar = window.Capacitor?.Plugins?.StatusBar;
@@ -160,6 +197,11 @@ export class PlatformBridge {
     }
   }
 
+  /** Chỉ các cổng game có quảng cáo thưởng; trang web riêng thì không. */
+  public hasRewardedAds(): boolean {
+    return typeof window !== 'undefined' && Boolean(window.PokiSDK || window.CrazyGames?.SDK?.ad);
+  }
+
   public async requestRewardedBreak(
     onPauseAudio: () => void,
     onResumeAudio: () => void,
@@ -177,10 +219,22 @@ export class PlatformBridge {
       }
       if (window.CrazyGames?.SDK?.ad) {
         return await new Promise<boolean>((resolve) => {
-          window.CrazyGames?.SDK?.ad?.requestAd('rewarded', {
-            adFinished: () => resolve(true),
-            adError: () => resolve(false)
-          });
+          let settled = false;
+          const finish = (ok: boolean): void => {
+            if (settled) return;
+            settled = true;
+            window.clearTimeout(timer);
+            resolve(ok);
+          };
+          const timer = window.setTimeout(() => finish(false), 20000);
+          try {
+            window.CrazyGames?.SDK?.ad?.requestAd('rewarded', {
+              adFinished: () => finish(true),
+              adError: () => finish(false)
+            });
+          } catch {
+            finish(false);
+          }
         });
       }
       // Ở bản Web độc lập / Demo MVP: cho phép nhận thưởng thử nghiệm sau 0.35s

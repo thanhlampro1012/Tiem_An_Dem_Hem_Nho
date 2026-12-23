@@ -91,6 +91,7 @@ export interface CustomerOrder {
   items: RequestedDish[];
   isCombo: boolean;
   isVip?: boolean;
+  isUsualOrder?: boolean;
   maxPatienceSec: number;
   remainingPatienceSec: number;
   greetingLine: string;
@@ -121,7 +122,6 @@ export interface AchievementDef {
   title: string;
   description: string;
   rewardCoins: number;
-  icon: string;
 }
 
 export interface EvaluationResult {
@@ -173,6 +173,25 @@ export interface CustomerProfileDef {
   }[];
 }
 
+/** Một lượt khách trong nhật ký: g = khách, q = 0 lộn món / 1 ổn / 2 đúng ý, d = món, t = lần trò chuyện (0 là không). */
+export interface DiaryVisit {
+  g: number;
+  q: number;
+  d: number;
+  t: number;
+}
+
+/** Một trang nhật ký: n = đêm, w = kiểu đêm, c = tiền thu, tip = tiền bo, l = số khách bỏ về, me = câu tự viết. */
+export interface DiaryNight {
+  n: number;
+  w: NightEventId;
+  c: number;
+  tip: number;
+  l: number;
+  v: DiaryVisit[];
+  me: string;
+}
+
 export interface SaveDataV1 {
   version: 1;
   coins: number;
@@ -209,5 +228,9 @@ export interface SaveDataV1 {
   bistroTheme: BistroThemeId;
   language: LanguageId;
   manualRecipeMode: boolean;
+  alleyFeastActiveNight: number;
+  /** Các lựa chọn đã nói với từng khách, ví dụ { guard_minh: "01" }. */
+  talkLog: Record<string, string>;
+  diary: DiaryNight[];
   checksum: number;
 }

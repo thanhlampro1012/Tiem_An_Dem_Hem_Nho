@@ -1,12 +1,21 @@
 import * as THREE from 'three';
 import type { ProceduralAsmrAudio } from '../audio/ProceduralAsmrAudio.ts';
 import { CUSTOMERS_STORY_CONFIG } from '../data/CustomersStoryConfig.ts';
+import { formatMoney } from '../data/DishNames.ts';
+import { localizeCustomer } from '../data/I18n.ts';
 import { getNightEventForNight } from '../data/NightEventsConfig.ts';
-import { getVisit10Bonus, regularGreeting, waitingLine } from '../data/Regulars.ts';
-import { generateCustomerOrder } from '../state/GameCore.ts';
+import {
+  buildFavoriteDishForCustomer,
+  getAmbientGuestReaction,
+  getVisit10Bonus,
+  regularGreeting,
+  waitingLine
+} from '../data/Regulars.ts';
+import { buildRequestedDishForStation, generateCustomerOrder, getUnlockedStations } from '../state/GameCore.ts';
 import type { SaveDataV1, StationId } from '../types/game.ts';
 import {
   HELPER_HOME_POS,
+  buildSafeFloorWaypoints,
   buildTableEntryWaypoints,
   buildTableExitWaypoints,
   clearGroup,
@@ -17,6 +26,7 @@ import {
 import type {
   Bistro3DCallbacks,
   LeavingGuest,
+  StationRuntimeState,
   TableRuntimeState
 } from './Bistro3DTypes.ts';
 import {
@@ -30,11 +40,14 @@ import type { BistroPBRBundle } from './ProceduralPBR.ts';
 export interface CustomerSystemState {
   leavingGuests: LeavingGuest[];
   spawnCooldownSec: number;
+  ambientReactionCooldown: number;
   lastSpawnedCustomerId: string;
   spawnedThisShift: number;
   helperPos: THREE.Vector3;
   helperYaw: number;
   helperWalkTime: number;
+  helperWaypoints: THREE.Vector3[];
+  helperTargetKey: string;
   tmpExitGoal: THREE.Vector3;
 }
 
@@ -42,11 +55,14 @@ export function createInitialCustomerState(): CustomerSystemState {
   return {
     leavingGuests: [],
     spawnCooldownSec: 0,
+    ambientReactionCooldown: 18,
     lastSpawnedCustomerId: '',
     spawnedThisShift: 0,
     helperPos: HELPER_HOME_POS.clone(),
     helperYaw: -0.35,
     helperWalkTime: 0,
+    helperWaypoints: [],
+    helperTargetKey: '',
     tmpExitGoal: new THREE.Vector3()
   };
 }
@@ -54,6 +70,7 @@ export function createInitialCustomerState(): CustomerSystemState {
 export interface CustomerSystemContext {
   scene: THREE.Scene;
   tables: readonly TableRuntimeState[];
+  stations?: readonly StationRuntimeState[];
   chefPos: THREE.Vector3;
   helperRig: BusserHelper3DRig;
   pbr: BistroPBRBundle;
@@ -71,7 +88,8 @@ export interface CustomerSystemContext {
 export function sendCustomerLeaving3D(
   state: CustomerSystemState,
   rig: Customer3DRig,
-  startPos: THREE.Vector3
+  startPos: THREE.Vector3,
+  companion?: Customer3DRig
 ): void {
   rig.bodyGroup.position.y = 0;
   rig.headGroup.rotation.set(0, 0, 0);
@@ -80,8 +98,15 @@ export function sendCustomerLeaving3D(
   rig.leftLegPivot.rotation.set(0, 0, 0);
   rig.rightLegPivot.rotation.set(0, 0, 0);
   rig.chopsticksGroup.visible = false;
+  if (companion) {
+    companion.bodyGroup.position.y = 0;
+    companion.leftLegPivot.rotation.set(0, 0, 0);
+    companion.rightLegPivot.rotation.set(0, 0, 0);
+    companion.root.rotation.y = 0;
+  }
   state.leavingGuests.push({
     rig,
+    companion,
     pos: startPos.clone(),
     waypoints: buildTableExitWaypoints(startPos),
     life: 0
@@ -102,21 +127,26 @@ export function completeTableCleanup3D(
   ctx.audio.playTableClean(panFromX(tb.pos.x));
   ctx.spawnSparkBurst(tb.pos.x, 1.15, tb.pos.z, 7, 0xf6c96c);
   if (outcome) {
-    const total =
-      outcome.earnedCoins + outcome.tipCoins + outcome.comboBonusCoins + outcome.vipBonusCoins;
-    ctx.spawnFloatingPopupAt(tb.pos, `+${total} Xu`, '#f6d186');
-    ctx.callbacks.onOrderOutcome(outcome);
-    const visits = ctx.callbacks.getSave().customerVisits[outcome.order.customerId] ?? 0;
-    const visitBonus = visits === 10 ? getVisit10Bonus(outcome.order.customerId) : null;
+    const saveBefore = ctx.callbacks.getSave();
+    const prevVisits = saveBefore.customerVisits[outcome.order.customerId] ?? 0;
+    // Trao thưởng kỷ niệm Visit-10 trước onOrderOutcome (và chỉ khi đạt chuẩn) để tổng kết đơn cuối ca không bị thiếu Xu
+    const visitBonus = outcome.isPass && prevVisits + 1 === 10 ? getVisit10Bonus(outcome.order.customerId) : null;
     if (visitBonus) {
-      const save = ctx.callbacks.getSave();
       ctx.spawnSparkBurst(tb.pos.x, 1.45, tb.pos.z, 14, 0xfbbf24);
       ctx.callbacks.onKitchenBonus?.(
         visitBonus.coins,
         15,
-        save.language === 'en' ? visitBonus.toastEn : visitBonus.toastVi
+        saveBefore.language === 'en' ? visitBonus.toastEn : visitBonus.toastVi
       );
     }
+    const total =
+      outcome.earnedCoins + outcome.tipCoins + outcome.comboBonusCoins + outcome.vipBonusCoins;
+    ctx.spawnFloatingPopupAt(
+      tb.pos,
+      `+${formatMoney(total)}`,
+      '#f6d186'
+    );
+    ctx.callbacks.onOrderOutcome(outcome);
   }
 }
 
@@ -148,12 +178,19 @@ export function updateCustomersAndTables3D(
       const isVip = isEndless
         ? state.spawnedThisShift > 0 && (state.spawnedThisShift + 1) % 6 === 0
         : state.spawnedThisShift === ordersPerShift - 1;
+      const activeCustomerIds: string[] = [];
+      if (state.lastSpawnedCustomerId) activeCustomerIds.push(state.lastSpawnedCustomerId);
+      for (const t of ctx.tables) {
+        if (t.order && t.phase !== 'empty') {
+          activeCustomerIds.push(t.order.customerId);
+        }
+      }
       const order = generateCustomerOrder(
         save.level,
         save.sandboxUnlockAll,
         save.ownedUpgrades,
         Math.random,
-        state.lastSpawnedCustomerId || undefined,
+        activeCustomerIds.length > 0 ? activeCustomerIds : undefined,
         isVip,
         nightEvent.comboBias
       );
@@ -166,12 +203,42 @@ export function updateCustomersAndTables3D(
 
       const profile =
         CUSTOMERS_STORY_CONFIG.find((c) => c.id === order.customerId) ?? CUSTOMERS_STORY_CONFIG[0]!;
+      const completedVisits = save.customerVisits[profile.id] ?? 0;
+      const upcomingVisit = completedVisits + 1;
+      const unlockedStations = getUnlockedStations(save.level, save.sandboxUnlockAll);
+      // Không đè Món Quen lên cột mốc kỷ niệm Visit-9 / Visit-10 để bảo toàn thoại sự kiện 1 lần
+      if (
+        completedVisits >= 3 &&
+        upcomingVisit !== 9 &&
+        upcomingVisit !== 10 &&
+        unlockedStations.includes(profile.favoriteStation) &&
+        Math.random() < 0.3
+      ) {
+        const favDish = buildFavoriteDishForCustomer(profile.id);
+        if (favDish && order.items.length > 0) {
+          order.items[0] = favDish;
+          order.isUsualOrder = true;
+        }
+      } else if (order.items.length > 0) {
+        // Cá tính hóa sự kiện đêm: Mưa Rào ưu ái món nóng (Mì/Nướng); Đêm Hoa Đăng tăng tỷ lệ Món Tủ
+        if (nightEvent.rainBias && Math.random() < 0.35) {
+          const hotStations = unlockedStations.filter((st) => st === 'noodle' || st === 'grill');
+          if (hotStations.length > 0) {
+            const pickSt = hotStations[Math.floor(Math.random() * hotStations.length)]!;
+            order.items[0] = buildRequestedDishForStation(pickSt, Math.random);
+          }
+        } else if (nightEvent.festivalGlow && Math.random() < 0.35) {
+          const specialSt = ctx.callbacks.getDailySpecialStation?.();
+          if (specialSt && unlockedStations.includes(specialSt)) {
+            order.items[0] = buildRequestedDishForStation(specialSt, Math.random);
+          }
+        }
+      }
       const cRig = createCustomer3D(profile, ctx.pbr, isVip);
       emptyTable.customerRig = cRig;
       emptyTable.reminded = false;
-      const completedVisits = save.customerVisits[profile.id] ?? 0;
-      const upcomingVisit = completedVisits + 1;
-      order.greetingLine = regularGreeting(order, upcomingVisit, ctx.callbacks.isRainstormRush());
+      emptyTable.umbrellaShakeT = 0;
+      order.greetingLine = regularGreeting(order, upcomingVisit, ctx.callbacks.isRainstormRush(), save.language);
       emptyTable.companion = undefined;
       const visit10 = upcomingVisit === 10 ? getVisit10Bonus(profile.id) : null;
       if (visit10?.spawnCompanion) {
@@ -181,9 +248,9 @@ export function updateCustomersAndTables3D(
           ctx.pbr,
           false
         );
-        companion.root.scale.setScalar(0.94);
-        companion.root.position.set(0.82, 0, 0.18);
-        companion.root.rotation.y = -0.26;
+        companion.root.scale.setScalar(0.92);
+        companion.root.position.set(0.74, 0, 0.06);
+        companion.root.rotation.y = -0.18;
         companion.umbrellaGroup.visible = false;
         cRig.root.add(companion.root);
         emptyTable.companion = companion;
@@ -199,7 +266,11 @@ export function updateCustomersAndTables3D(
       emptyTable.phase = 'walking_in';
       ctx.audio.playDoorChime();
       if (isVip) {
-        ctx.callbacks.onToast('Khách VIP cuối ca đêm đang bước vào quán — phục vụ chuẩn nhận x1.5 Xu.');
+        ctx.callbacks.onToast(
+          save.language === 'en'
+            ? 'A generous guest just walked in. Get it right and they’ll pay extra.'
+            : 'Khách này rộng rãi lắm. Nấu đúng ý là trả thêm.'
+        );
       }
       if (visit10?.rushNextGuest) {
         state.spawnCooldownSec = 1.2;
@@ -208,7 +279,10 @@ export function updateCustomersAndTables3D(
         state.spawnCooldownSec = Math.max(1.8, (ctx.callbacks.isRainstormRush() ? 3.0 : 4.2) - paceDrop);
       } else {
         const baseDelay = save.level < 4 ? 6.5 : ctx.callbacks.isRainstormRush() ? 3.2 : 4.8;
-        state.spawnCooldownSec = nightEvent.comboBias ? baseDelay * 0.85 : baseDelay;
+        // Nhịp ca đêm 3 hồi: Hồi 1 Mở hàng (0-2) êm ái -> Hồi 2 Cao điểm 22:00 (3-5) sôi động -> Hồi 3 Đêm muộn (6-7) lắng đọng đón VIP
+        const actMult =
+          state.spawnedThisShift <= 2 ? 1.12 : state.spawnedThisShift <= 5 ? 0.8 : 1.08;
+        state.spawnCooldownSec = (nightEvent.comboBias ? baseDelay * 0.85 : baseDelay) * actMult;
       }
     }
   }
@@ -219,13 +293,20 @@ export function updateCustomersAndTables3D(
     const distToChef = Math.hypot(ctx.chefPos.x - tb.pos.x, ctx.chefPos.z - tb.pos.z);
     const isChefNear = distToChef < 2.05;
     const ringMat = tb.rig.highlightRing.material as THREE.MeshBasicMaterial;
-    ringMat.opacity = isChefNear && tb.phase !== 'empty' ? 0.54 : 0.1;
+    ringMat.opacity = isChefNear && (tb.phase === 'needs_clean' || tb.phase === 'seated') ? 0.42 : 0;
 
     if (tb.customerRig && tb.companion) {
-      const step = tb.phase === 'walking_in' ? Math.sin(timeSec * 10) : 0;
-      tb.companion.leftLegPivot.rotation.x = step * 0.45;
-      tb.companion.rightLegPivot.rotation.x = -step * 0.45;
-      tb.companion.headGroup.rotation.y = -0.24 + Math.sin(timeSec * 1.5) * 0.14;
+      if (tb.phase === 'walking_in') {
+        const step = Math.sin(timeSec * 10);
+        tb.companion.bodyGroup.position.y = Math.abs(step) * 0.055;
+        tb.companion.leftLegPivot.rotation.x = step * 0.45;
+        tb.companion.rightLegPivot.rotation.x = -step * 0.45;
+      } else {
+        tb.companion.bodyGroup.position.y = -0.14 + Math.sin(timeSec * 2.1 + tb.index) * 0.012;
+        tb.companion.leftLegPivot.rotation.x = -1.36;
+        tb.companion.rightLegPivot.rotation.x = -1.36;
+      }
+      tb.companion.headGroup.rotation.y = -0.2 + Math.sin(timeSec * 1.5) * 0.14;
       tb.companion.eyesGroup.scale.y = (timeSec + 0.4) % 3.6 > 3.47 ? 0.12 : 1;
     }
     if (tb.customerRig) {
@@ -234,7 +315,7 @@ export function updateCustomersAndTables3D(
     }
 
     if (tb.phase === 'walking_in' && tb.customerRig) {
-      tb.customerRig.umbrellaGroup.visible = tb.customerPos.z > 7.45;
+      const prevZ = tb.customerPos.z;
       const target = tb.waypoints.length > 0 ? tb.waypoints[0]! : tb.rig.seatPos;
       const dx = target.x - tb.customerPos.x;
       const dz = target.z - tb.customerPos.z;
@@ -248,6 +329,9 @@ export function updateCustomersAndTables3D(
           tb.customerRig.root.position.copy(tb.rig.seatPos);
           tb.customerRig.root.rotation.y = Math.PI;
           tb.customerRig.umbrellaGroup.visible = false;
+          tb.customerRig.umbrellaGroup.scale.setScalar(1);
+          tb.customerRig.umbrellaGroup.rotation.set(0, 0, 0);
+          tb.umbrellaShakeT = 0;
           tb.customerRig.bodyGroup.position.y = -0.14;
           tb.customerRig.leftLegPivot.rotation.x = -1.38;
           tb.customerRig.rightLegPivot.rotation.x = -1.38;
@@ -266,7 +350,11 @@ export function updateCustomersAndTables3D(
               ctx.audio.playGuitarSerenade(panFromX(tb.pos.x));
             }
             if (prof && ctx.callbacks.onCustomerWhisper) {
-              ctx.callbacks.onCustomerWhisper(prof.name, prof.roleTitle, tb.order.greetingLine);
+              ctx.callbacks.onCustomerWhisper(
+                localizeCustomer(prof.id, 'name', prof.name, save.language),
+                localizeCustomer(prof.id, 'role', prof.roleTitle, save.language),
+                tb.order.greetingLine
+              );
             }
           }
         }
@@ -281,6 +369,26 @@ export function updateCustomersAndTables3D(
         tb.customerRig.bodyGroup.position.y = Math.abs(stride) * 0.065;
         tb.customerRig.leftLegPivot.rotation.x = stride * 0.52;
         tb.customerRig.rightLegPivot.rotation.x = -stride * 0.52;
+
+        // Hiệu ứng giũ & gập ô khi khách vừa bước qua mái hiên tránh mưa (kèm giọt nước + tiếng gập ô!)
+        if (prevZ > 7.45 && tb.customerPos.z <= 7.45) {
+          tb.umbrellaShakeT = 0.45;
+          ctx.audio.playUmbrellaClose(panFromX(tb.customerPos.x));
+          if (save.perfPreset !== 'low') {
+            ctx.spawnSparkBurst(tb.customerPos.x + 0.24, 1.68, tb.customerPos.z, 6, 0xbae6fd);
+          }
+        }
+        if ((tb.umbrellaShakeT ?? 0) > 0) {
+          tb.umbrellaShakeT = Math.max(0, (tb.umbrellaShakeT ?? 0) - dt);
+          const u = (tb.umbrellaShakeT ?? 0) / 0.45;
+          tb.customerRig.umbrellaGroup.visible = u > 0.02;
+          tb.customerRig.umbrellaGroup.rotation.z = Math.sin(timeSec * 38) * 0.28 * u;
+          tb.customerRig.umbrellaGroup.scale.set(0.22 + u * 0.78, 1, 0.22 + u * 0.78);
+        } else {
+          tb.customerRig.umbrellaGroup.visible = tb.customerPos.z > 7.45;
+          tb.customerRig.umbrellaGroup.rotation.z = 0;
+          tb.customerRig.umbrellaGroup.scale.setScalar(1);
+        }
       }
     } else if (tb.phase === 'seated' && tb.order && tb.customerRig) {
       tb.customerRig.bodyGroup.position.y = -0.14 + Math.sin(timeSec * 2.2 + tb.index) * 0.015;
@@ -302,7 +410,13 @@ export function updateCustomersAndTables3D(
       if (isImpatient && !tb.reminded) {
         tb.reminded = true;
         const profile = CUSTOMERS_STORY_CONFIG.find((c) => c.id === tb.order?.customerId);
-        if (profile) ctx.callbacks.onCustomerWhisper?.(profile.name, profile.roleTitle, waitingLine(profile.id));
+        if (profile) {
+          ctx.callbacks.onCustomerWhisper?.(
+            localizeCustomer(profile.id, 'name', profile.name, save.language),
+            localizeCustomer(profile.id, 'role', profile.roleTitle, save.language),
+            waitingLine(profile.id, save.language)
+          );
+        }
       }
 
       let targetHeadY = Math.sin(timeSec * (isImpatient ? 3.2 : 0.9) + tb.index * 2) * (isImpatient ? 0.24 : 0.16);
@@ -328,8 +442,9 @@ export function updateCustomersAndTables3D(
 
       if (!save.zenMode && tb.order.remainingPatienceSec <= 0) {
         const cid = tb.order.customerId;
-        sendCustomerLeaving3D(state, tb.customerRig, tb.customerPos);
+        sendCustomerLeaving3D(state, tb.customerRig, tb.customerPos, tb.companion);
         tb.customerRig = null;
+        tb.companion = undefined;
         tb.order = null;
         tb.phase = 'empty';
         clearGroup(tb.rig.dishAnchor);
@@ -337,7 +452,7 @@ export function updateCustomersAndTables3D(
         ctx.callbacks.onWalkOut(cid);
       }
     } else if (tb.phase === 'eating' && tb.order && tb.customerRig) {
-      tb.eatTimer -= dt;
+      if (tb.talkState !== 'talking') tb.eatTimer -= dt;
       const pleased = tb.pendingOutcome?.isPass ?? false;
       tb.mood = pleased ? 'happy' : 'upset';
       tb.customerRig.smileMesh.visible = pleased;
@@ -353,12 +468,14 @@ export function updateCustomersAndTables3D(
         ctx.spawnSteamPuff(tb.pos.x, 1.15, tb.pos.z, false);
       }
       if (tb.eatTimer <= 0) {
-        sendCustomerLeaving3D(state, tb.customerRig, tb.customerPos);
+        sendCustomerLeaving3D(state, tb.customerRig, tb.customerPos, tb.companion);
         tb.customerRig = null;
+        tb.companion = undefined;
         tb.order = null;
         clearGroup(tb.rig.dishAnchor);
         tb.rig.dirtyAnchor.add(createDish3D('dirty', ctx.pbr));
         tb.rig.coinAnchor.add(createCoinStack3D(ctx.pbr));
+        tb.talkState = 'none';
         tb.phase = 'needs_clean';
         tb.cleanProgress = 0;
       }
@@ -369,6 +486,29 @@ export function updateCustomersAndTables3D(
         tb.cleanProgress += dt * 2.5;
         if (tb.cleanProgress >= 1) {
           completeTableCleanup3D(ctx, tb);
+        }
+      }
+    }
+  }
+
+  state.ambientReactionCooldown -= dt;
+  if (state.ambientReactionCooldown <= 0) {
+    state.ambientReactionCooldown = 22 + Math.random() * 14;
+    const hasCat = save.ownedUpgrades.includes('calico_cat');
+    const nearDawn = !isEndless && completed >= Math.max(5, ordersPerShift - 2);
+    if (hasCat || nearDawn) {
+      const talkative = ctx.tables.find(
+        (t) => (t.phase === 'seated' || t.phase === 'eating') && t.order && t.mood !== 'impatient'
+      );
+      if (talkative?.order) {
+        const reactLine = getAmbientGuestReaction(hasCat, nearDawn, save.language);
+        const prof = CUSTOMERS_STORY_CONFIG.find((c) => c.id === talkative.order?.customerId);
+        if (reactLine && prof) {
+          ctx.callbacks.onCustomerWhisper?.(
+            localizeCustomer(prof.id, 'name', prof.name, save.language),
+            localizeCustomer(prof.id, 'role', prof.roleTitle, save.language),
+            reactLine
+          );
         }
       }
     }
@@ -395,10 +535,17 @@ export function updateCustomersAndTables3D(
     lg.pos.y = lg.pos.z > 7.9 ? -0.06 : lg.pos.z > 4.8 ? -0.04 : 0;
     lg.rig.root.position.copy(lg.pos);
     lg.rig.umbrellaGroup.visible = lg.pos.z > 7.45;
+    lg.rig.umbrellaGroup.rotation.z = 0;
+    lg.rig.umbrellaGroup.scale.setScalar(1);
     const stride = Math.sin(timeSec * 9 + i);
     lg.rig.bodyGroup.position.y = Math.abs(stride) * 0.065;
     lg.rig.leftLegPivot.rotation.x = stride * 0.5;
     lg.rig.rightLegPivot.rotation.x = -stride * 0.5;
+    if (lg.companion) {
+      lg.companion.bodyGroup.position.y = Math.abs(stride) * 0.055;
+      lg.companion.leftLegPivot.rotation.x = -stride * 0.48;
+      lg.companion.rightLegPivot.rotation.x = stride * 0.48;
+    }
     if (lg.life > 5.8 || lg.pos.z > 13.5) {
       ctx.scene.remove(lg.rig.root);
       disposeObject3D(lg.rig.root);
@@ -417,25 +564,62 @@ export function updateBusserHelper3D(
   const blink = (timeSec + 1.7) % 3.9;
   ctx.helperRig.eyesGroup.scale.y = blink > 3.78 ? 0.12 : 1.0;
 
+  const save = ctx.callbacks.getSave();
+  const helperLv = Math.min(3, Math.max(0, save.helperLevel));
   const dirtyTable = ctx.tables.find((t) => t.phase === 'needs_clean') ?? null;
+  // Bé Phụ Bếp Lv.3 khi rảnh tự động đi châm nước dùng / thêm than nếu bếp xuống <= 15%
+  const lowFuelStation =
+    !dirtyTable && helperLv >= 3 && !save.zenMode && ctx.stations
+      ? ctx.stations.find(
+          (s) => s.unlocked && (s.id === 'noodle' || s.id === 'grill') && !s.cooking && s.fuel <= 15
+        ) ?? null
+      : null;
+
   const targetX = dirtyTable
     ? dirtyTable.pos.x > 0
       ? dirtyTable.pos.x - 1.32
       : dirtyTable.pos.x + 1.32
-    : HELPER_HOME_POS.x;
-  const targetZ = dirtyTable ? dirtyTable.pos.z - 0.1 : HELPER_HOME_POS.z;
+    : lowFuelStation
+      ? lowFuelStation.pos.x
+      : HELPER_HOME_POS.x;
+  const targetZ = dirtyTable
+    ? dirtyTable.pos.z - 0.1
+    : lowFuelStation
+      ? lowFuelStation.pos.z + 1.42
+      : HELPER_HOME_POS.z;
+  const targetKey = dirtyTable
+    ? `table_${dirtyTable.index}`
+    : lowFuelStation
+      ? `refill_${lowFuelStation.id}`
+      : 'home';
+
+  if (state.helperTargetKey !== targetKey) {
+    state.helperTargetKey = targetKey;
+    state.helperWaypoints = buildSafeFloorWaypoints(
+      state.helperPos.x,
+      state.helperPos.z,
+      targetX,
+      targetZ,
+      ctx.tables
+    );
+  }
 
   const dx = targetX - state.helperPos.x;
   const dz = targetZ - state.helperPos.z;
   const dist = Math.hypot(dx, dz);
 
   if (dist > 0.22) {
-    let navX = targetX;
-    let navZ = targetZ;
-    if (Math.abs(state.helperPos.x) > 2.85 && Math.abs(targetZ - state.helperPos.z) > 1.55) {
-      navX = state.helperPos.x > 0 ? 2.15 : -2.15;
-      navZ = state.helperPos.z;
+    while (state.helperWaypoints.length > 0) {
+      const wp = state.helperWaypoints[0]!;
+      if (Math.hypot(wp.x - state.helperPos.x, wp.z - state.helperPos.z) < 0.24) {
+        state.helperWaypoints.shift();
+      } else {
+        break;
+      }
     }
+    const navPt = state.helperWaypoints.length > 0 ? state.helperWaypoints[0]! : null;
+    const navX = navPt ? navPt.x : targetX;
+    const navZ = navPt ? navPt.z : targetZ;
     const ndx = navX - state.helperPos.x;
     const ndz = navZ - state.helperPos.z;
     const nDist = Math.max(0.001, Math.hypot(ndx, ndz));
@@ -474,15 +658,41 @@ export function updateBusserHelper3D(
     ctx.helperRig.rightLegPivot.rotation.x *= 0.82;
     ctx.helperRig.rightArmPivot.rotation.x = -0.82;
     ctx.helperRig.rightArmPivot.rotation.z = Math.sin(timeSec * 14) * 0.36;
-    const helperLv = Math.min(3, Math.max(0, ctx.callbacks.getSave().helperLevel));
-    dirtyTable.cleanProgress += dt * (1.65 * (1 + helperLv * 0.32));
+    const helperLvNow = helperLv;
+    dirtyTable.cleanProgress += dt * (1.65 * (1 + helperLvNow * 0.32));
     if (dirtyTable.cleanProgress >= 1) {
       completeTableCleanup3D(ctx, dirtyTable);
-      if (helperLv >= 2) {
-        const bonus = helperLv === 3 ? 10 : 5;
-        ctx.callbacks.onKitchenBonus?.(bonus, 4, `Bé Phụ Bếp Lv.${helperLv} dọn nhanh (+${bonus} Xu)`);
+      if (helperLvNow >= 2) {
+        const bonus = helperLvNow === 3 ? 10 : 5;
+        ctx.callbacks.onKitchenBonus?.(
+          bonus,
+          4,
+          ''
+        );
       }
     }
+  } else if (lowFuelStation) {
+    lowFuelStation.fuel = 100;
+    lowFuelStation.refillAnimT = 0.8;
+    const isEn = save.language === 'en';
+    const pan = panFromX(lowFuelStation.pos.x);
+    if (lowFuelStation.id === 'noodle') {
+      ctx.audio.playBrothPour(pan);
+      ctx.spawnSteamPuff(lowFuelStation.pos.x, 1.56, lowFuelStation.pos.z, false);
+    } else {
+      ctx.audio.playCharcoalSizzle(pan);
+      ctx.spawnSparkBurst(lowFuelStation.pos.x, 1.45, lowFuelStation.pos.z, 8, 0xfb923c);
+    }
+    ctx.spawnFloatingPopupAt(
+      lowFuelStation.pos,
+      isEn ? 'Topped up' : 'Châm rồi nha',
+      '#fde68a'
+    );
+    ctx.callbacks.onKitchenBonus?.(
+      3,
+      3,
+          ''
+    );
   } else {
     ctx.helperRig.bodyGroup.position.y = Math.sin(timeSec * 2.4 + 1.2) * 0.012;
     ctx.helperRig.leftLegPivot.rotation.x *= 0.85;

@@ -100,6 +100,9 @@ export interface InputCameraHost {
   getCameraShake: () => number;
   getTraySwayZ: () => number;
   getNearbyStationId: () => StationId | null;
+  getActiveCounterStation: () => StationId | null;
+  getCounterBlend: () => number;
+  getBaseFov: () => number;
   getCatLivePos: () => THREE.Vector3;
   handleResize: () => void;
   clearWalkIntent: () => void;
@@ -123,7 +126,14 @@ export function bindInputEvents3D(
   window.addEventListener('pointerdown', skipOpening, { once: true, signal });
   window.addEventListener('keydown', skipOpening, { once: true, signal });
   window.addEventListener('resize', () => host.handleResize(), { passive: true, signal });
-  window.addEventListener('orientationchange', () => host.handleResize(), { passive: true, signal });
+  window.addEventListener(
+    'orientationchange',
+    () => {
+      host.handleResize();
+      window.setTimeout(() => host.handleResize(), 120);
+    },
+    { passive: true, signal }
+  );
 
   host.domElement.addEventListener(
     'webglcontextlost',
@@ -144,6 +154,7 @@ export function bindInputEvents3D(
   window.addEventListener(
     'keydown',
     (evt) => {
+      if (evt.ctrlKey || evt.metaKey || evt.altKey) return;
       const tag = document.activeElement?.tagName ?? '';
       if (host.callbacks.isPaused() || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       const k = evt.key.toLowerCase();
@@ -191,6 +202,9 @@ export function bindInputEvents3D(
       state.activeTouches.clear();
       state.lastPinchDist = 0;
       state.isOrbitDragging = false;
+      state.leftDragActive = false;
+      state.leftDragMoved = false;
+      state.touchDragMoved = false;
       state.joyVecX = 0;
       state.joyVecZ = 0;
     },
@@ -200,7 +214,7 @@ export function bindInputEvents3D(
   host.domElement.addEventListener(
     'wheel',
     (evt) => {
-      if (host.callbacks.isPaused()) return;
+      if (host.callbacks.isPaused() || state.firstPersonMode) return;
       state.cameraZoom = Math.max(0.55, Math.min(1.48, state.cameraZoom + Math.sign(evt.deltaY) * 0.06));
     },
     { passive: true, signal }
@@ -210,7 +224,8 @@ export function bindInputEvents3D(
   window.addEventListener(
     'pointermove',
     (evt) => {
-      if (state.isPointerLocked && state.firstPersonMode && !host.callbacks.isPaused()) {
+      if (host.callbacks.isPaused()) return;
+      if (state.isPointerLocked && state.firstPersonMode) {
         state.targetFpYaw -= evt.movementX * 0.0018;
         state.targetFpPitch = Math.max(-0.58, Math.min(0.46, state.targetFpPitch - evt.movementY * 0.0016));
         return;
@@ -218,9 +233,10 @@ export function bindInputEvents3D(
       if (evt.pointerType === 'touch' && state.activeTouches.has(evt.pointerId)) {
         state.activeTouches.set(evt.pointerId, { x: evt.clientX, y: evt.clientY });
         if (state.activeTouches.size === 2) {
+          state.touchDragMoved = true;
           const pts = Array.from(state.activeTouches.values());
           const dist = Math.hypot(pts[0]!.x - pts[1]!.x, pts[0]!.y - pts[1]!.y);
-          if (state.lastPinchDist > 8) {
+          if (!state.firstPersonMode && state.lastPinchDist > 8) {
             const delta = (state.lastPinchDist - dist) * 0.0026;
             state.cameraZoom = Math.max(0.55, Math.min(1.48, state.cameraZoom + delta));
           }
@@ -330,14 +346,19 @@ export function bindInputEvents3D(
 
   const endPointer = (evt: PointerEvent): void => {
     if (evt.pointerType === 'touch') {
+      if (!state.activeTouches.has(evt.pointerId)) return;
       const wasSingleTap = state.activeTouches.size === 1 && !state.touchDragMoved && !host.callbacks.isPaused();
       state.activeTouches.delete(evt.pointerId);
       if (state.activeTouches.size < 2) state.lastPinchDist = 0;
       if (wasSingleTap) {
         handleFloorClick(evt.clientX, evt.clientY);
       }
-      state.touchDragMoved = false;
-    } else if (state.leftDragActive) {
+      if (state.activeTouches.size === 0) {
+        state.touchDragMoved = false;
+      }
+      return;
+    }
+    if (evt.button === 0 && state.leftDragActive) {
       const wasClick = !state.leftDragMoved && !host.callbacks.isPaused();
       state.leftDragActive = false;
       state.leftDragMoved = false;
@@ -345,10 +366,23 @@ export function bindInputEvents3D(
         handleFloorClick(evt.clientX, evt.clientY);
       }
     }
-    state.isOrbitDragging = false;
+    if (evt.button === 2 || evt.button === 1) {
+      state.isOrbitDragging = false;
+    }
+  };
+  const cancelPointer = (evt: PointerEvent): void => {
+    if (evt.pointerType === 'touch') {
+      state.activeTouches.delete(evt.pointerId);
+      if (state.activeTouches.size < 2) state.lastPinchDist = 0;
+      if (state.activeTouches.size === 0) state.touchDragMoved = false;
+    } else {
+      state.leftDragActive = false;
+      state.leftDragMoved = false;
+      state.isOrbitDragging = false;
+    }
   };
   window.addEventListener('pointerup', endPointer, { signal });
-  window.addEventListener('pointercancel', endPointer, { signal });
+  window.addEventListener('pointercancel', cancelPointer, { signal });
 
   host.domElement.addEventListener(
     'pointerdown',
@@ -394,6 +428,13 @@ export function updateCameraFollow3D(
   const timeSec = host.getTimeSec();
   const chefMoving = host.getChefMoving();
   const cameraShake = host.getCameraShake();
+
+  // Micro-FOV spring dịu khi Lướt Nhanh (tự tắt khi prefers-reduced-motion)
+  const targetFov = host.getBaseFov() + (!host.reducedMotion && host.getDashTimer() > 0 ? 4.5 : 0);
+  if (Math.abs(host.camera.fov - targetFov) > 0.04) {
+    host.camera.fov += (targetFov - host.camera.fov) * Math.min(1, dt * 11);
+    host.camera.updateProjectionMatrix();
+  }
 
   if (state.firstPersonMode) {
     if (!host.callbacks.isPaused()) {
@@ -472,13 +513,20 @@ export function updateCameraFollow3D(
   const easeIntro = 1 - Math.pow(1 - state.introProgress, 3);
   host.chef.root.visible = true;
 
-  const baseRadius = (22.5 + (1 - easeIntro) * 3.8) * state.cameraZoom;
+  const counterBlend = host.getCounterBlend();
+  const activeStationId = host.getActiveCounterStation();
+  const activeSt = activeStationId ? host.stations.find((s) => s.id === activeStationId) : null;
+
+  const baseRadius = (22.5 + (1 - easeIntro) * 3.8) * state.cameraZoom * (1 - counterBlend * 0.24);
   const horizDist = Math.cos(state.cameraPitch) * baseRadius;
   const vertHeight = Math.max(2.6, Math.sin(state.cameraPitch) * baseRadius);
 
-  const lookX = host.chefPos.x * 0.14;
-  const lookY = 0.78;
-  const lookZ = 1.05 + host.chefPos.z * 0.12;
+  // Màn dọc hẹp ngang nên khung hình phải đi theo đầu bếp nhiều hơn.
+  const baseLookX = host.chefPos.x * (host.camera.aspect < 0.87 ? 0.42 : 0.14);
+  const baseLookZ = 1.05 + host.chefPos.z * 0.12;
+  const lookX = activeSt ? baseLookX + (activeSt.pos.x - baseLookX) * (counterBlend * 0.55) : baseLookX;
+  const lookY = 0.78 + counterBlend * 0.28;
+  const lookZ = activeSt ? baseLookZ + (activeSt.pos.z - baseLookZ) * (counterBlend * 0.55) : baseLookZ;
 
   const targetCamX = lookX + Math.sin(state.cameraYawOffset) * horizDist;
   const targetCamY = vertHeight;

@@ -8,16 +8,16 @@
  * - Tra tấn SaveManager với dữ liệu hỏng, NaN, Infinity, sửa checksum, phục hồi từ Backup
  */
 import assert from 'node:assert/strict';
-import { ASSET_MANIFEST, AssetLoader, INGREDIENT_ASSET_KEYS } from './.compiled_esm/data/AssetManifest.mjs';
-import { getAllI18nKeys, t } from './.compiled_esm/data/I18n.mjs';
+import { ASSET_MANIFEST, AssetLoader, INGREDIENT_ASSET_KEYS } from '../src/data/AssetManifest.ts';
+import { getAllI18nKeys, t } from '../src/data/I18n.ts';
 import {
   NIGHT_EVENTS_CONFIG,
   computeDailySpecialBonus,
   getNightEventForNight,
   pickDailySpecialStation
-} from './.compiled_esm/data/NightEventsConfig.mjs';
-import { getAmbientGuestReaction, getVisit10Bonus, regularGreeting } from './.compiled_esm/data/Regulars.mjs';
-import { countTotalUniqueDishVariants } from './.compiled_esm/data/RecipesConfig.mjs';
+} from '../src/data/NightEventsConfig.ts';
+import { getAmbientGuestReaction, getVisit10Bonus, isCustomerFavoriteDish, regularGreeting } from '../src/data/Regulars.ts';
+import { countTotalUniqueDishVariants } from '../src/data/RecipesConfig.ts';
 import {
   ACHIEVEMENTS_CONFIG,
   advanceNightQuests,
@@ -32,17 +32,18 @@ import {
   getUnlockedStations,
   stepFryerHeat,
   stepGrillHeat
-} from './.compiled_esm/state/GameCore.mjs';
+} from '../src/state/GameCore.ts';
 import {
   SAVE_BACKUP_KEY,
   SAVE_STORAGE_KEY,
   SaveManager,
   computeLegacySaveChecksum,
+  computeV14SaveChecksum,
   createDefaultSave,
   exportSaveCode,
   importSaveCode,
   sanitizeSaveData
-} from './.compiled_esm/state/SaveManager.mjs';
+} from '../src/state/SaveManager.ts';
 
 class MemoryStorage {
   constructor() {
@@ -128,6 +129,11 @@ function runHeadlessAudit() {
   assert.equal(autoFry.shouldAutoLift, true);
   assert.equal(autoFry.nextHeat, 82);
 
+  // Đảm bảo không hồi sinh món chiên đã cháy (>90%) về 82% khi mới mua smart_fryer_timer
+  const alreadyBurntFry = stepFryerHeat(95, 0.1, true, 26);
+  assert.equal(alreadyBurntFry.shouldAutoLift, false);
+  assert.ok(alreadyBurntFry.nextHeat >= 95, 'Món chiên đã cháy 95% không được kéo ngược về 82%');
+
   // 3. Kiểm tra chống khớp trùng phần tử trên Khay Combo (Multiset Duplicate Guard)
   const twinSkewerOrder = {
     orderId: 'test_twin_skewers',
@@ -171,6 +177,85 @@ function runHeadlessAudit() {
   assert.equal(fullEval.matchedRequestedIndices.length, 2);
   assert.equal(fullEval.goldenZoneHits, 2, '2 xiên chín đúng Golden Zone phải tính đúng 2 goldenZoneHits');
   assert.ok(fullEval.comboBonusCoins > 0, 'Đơn Combo >=2 món đạt chuẩn phải nhận thưởng +25% Combo');
+
+  // 3b. Kiểm tra ghép cặp ưu tiên số món khớp (>=65%) trước tổng điểm (161đ 1/2 FAIL vs 141đ 2/2 PASS)
+  const trickyComboOrder = {
+    orderId: 'test_match_priority',
+    customerId: 'driver_tuan',
+    isCombo: true,
+    maxPatienceSec: 60,
+    remainingPatienceSec: 50,
+    greetingLine: '2 xiên sốt khác nhau!',
+    items: [
+      {
+        station: 'grill',
+        base: 'pork_skewer',
+        glaze: 'honey_smoke',
+        sesame: true,
+        label: 'Xiên Mật Ong + Mè',
+        basePrice: 36
+      },
+      {
+        station: 'grill',
+        base: 'pork_skewer',
+        glaze: 'spicy_gochu',
+        sesame: false,
+        label: 'Xiên Sốt Cay',
+        basePrice: 33
+      }
+    ]
+  };
+  const trickyTray = [
+    { station: 'grill', base: 'pork_skewer', glaze: 'honey_smoke', sesame: true, sideAHeat: 78, sideBHeat: 78 },
+    { station: 'grill', base: 'pork_skewer', glaze: 'honey_smoke', sesame: false, sideAHeat: 50, sideBHeat: 50 }
+  ];
+  const trickyEval = evaluateTrayAgainstOrder(trickyTray, trickyComboOrder, []);
+  assert.equal(trickyEval.matchedCount, 2, 'Phải ưu tiên phương án khớp 2/2 (141đ) thay vì 1/2 (161đ)');
+  assert.equal(trickyEval.isPass, true, 'Khay khớp đủ 2/2 phải đạt PASS');
+
+  // 3c. Kiểm tra siết chấm điểm: thịt sống 0%, cháy 120%, chiên cháy 110%, ly chưa dập nắp phải FAIL
+  const singleGrillOrder = {
+    ...twinSkewerOrder,
+    isCombo: false,
+    items: [twinSkewerOrder.items[0]]
+  };
+  assert.equal(
+    evaluateTrayAgainstOrder(
+      [{ station: 'grill', base: 'pork_skewer', glaze: 'honey_smoke', sesame: true, sideAHeat: 0, sideBHeat: 0 }],
+      singleGrillOrder,
+      []
+    ).isPass,
+    false,
+    'Thịt sống 0% không được PASS'
+  );
+  assert.equal(
+    evaluateTrayAgainstOrder(
+      [{ station: 'grill', base: 'pork_skewer', glaze: 'honey_smoke', sesame: true, sideAHeat: 115, sideBHeat: 115 }],
+      singleGrillOrder,
+      []
+    ).isPass,
+    false,
+    'Thịt cháy đen 115% không được PASS'
+  );
+  const burntMildEval = evaluateTrayAgainstOrder(
+    [{ station: 'grill', base: 'pork_skewer', glaze: 'honey_smoke', sesame: true, sideAHeat: 78, sideBHeat: 90 }],
+    singleGrillOrder,
+    []
+  );
+  assert.ok(burntMildEval.accuracyScore < 90, 'Món hơi cháy 1 mặt không được đạt Perfect >=90%');
+  const unsealedDrinkOrder = {
+    ...singleGrillOrder,
+    items: [{ station: 'drink', hasIce: true, liquid: 'peach_tea', topping: 'peach_slices', label: 'Trà Đào', basePrice: 28 }]
+  };
+  assert.equal(
+    evaluateTrayAgainstOrder(
+      [{ station: 'drink', hasIce: true, liquid: 'peach_tea', topping: 'peach_slices', sealed: false }],
+      unsealedDrinkOrder,
+      []
+    ).isPass,
+    false,
+    'Ly nước chưa dập nắp không được PASS'
+  );
 
   // 4. Giả lập 1.500 đơn hàng xuyên suốt Cấp 1 -> Cấp 15 & kiểm tra khóa trạm, 4 topping mì, chống lặp khách & tính bất biến thứ tự khay
   let comboCount = 0;
@@ -296,6 +381,24 @@ function runHeadlessAudit() {
   assert.deepEqual(dirty.ownedUpgrades, ['lantern_silk']);
   assert.equal(dirty.customerPerfects.guard_minh, 2);
   assert.equal('ghost_user' in dirty.customerVisits, false);
+
+  // Kiểm tra customerPerfects của khách 0 visit bị kẹp về 0 (không rò cap = 999_999)
+  const zeroVisitPerf = sanitizeSaveData({
+    customerVisits: {},
+    customerPerfects: { student_linh: 50 }
+  });
+  assert.equal(zeroVisitPerf.customerPerfects.student_linh, 0, 'Khách 0 lượt ghé phải có perfects = 0');
+
+  // Kiểm tra nâng cấp mượt checksum v1.4 cũ & chặn giả mạo helperLevel trong checksum mới
+  const v14Payload = { ...legacyBase, checksum: computeV14SaveChecksum(legacyBase) };
+  mem.setItem(SAVE_STORAGE_KEY, JSON.stringify(v14Payload));
+  assert.equal(sm.load().coins, 777, 'Phải nâng cấp mượt checksum v1.4 cũ');
+
+  const signedNow = sanitizeSaveData({ ...createDefaultSave(), coins: 200, helperLevel: 0 });
+  const tamperedHelper = { ...signedNow, helperLevel: 3 };
+  mem.setItem(SAVE_STORAGE_KEY, JSON.stringify(tamperedHelper));
+  mem.setItem(SAVE_BACKUP_KEY, 'null');
+  assert.equal(sm.load().helperLevel, 0, 'Sửa trộm helperLevel mà không khớp checksum phải bị từ chối');
   assert.equal(dirty.sfxVolume, 100);
   assert.equal(dirty.ambienceVolume, 100);
 
@@ -509,9 +612,37 @@ function runHeadlessAudit() {
   assert.equal(dirtyP4.language, 'vi');
   assert.equal(dirtyP4.manualRecipeMode, false);
 
-  const manualSave = sanitizeSaveData({ ...createDefaultSave(), manualRecipeMode: true });
+  const manualSave = sanitizeSaveData({ ...createDefaultSave(), manualRecipeMode: true, alleyFeastActiveNight: 4 });
   const manualRestored = importSaveCode(exportSaveCode(manualSave));
   assert.ok(manualRestored !== null && manualRestored.manualRecipeMode === true, 'Mã lưu MAB1 phải bảo toàn manualRecipeMode');
+  assert.equal(manualRestored.alleyFeastActiveNight, 4, 'Mã lưu MAB1 phải bảo toàn alleyFeastActiveNight');
+  assert.equal(importSaveCode('MAB1:' + 'A'.repeat(40000)), null, 'Mã lưu quá dài phải bị từ chối');
+
+  // Kiểm tra so khớp món tủ bằng ID nguyên liệu (độc lập ngôn ngữ)
+  assert.equal(
+    isCustomerFavoriteDish('guard_minh', {
+      station: 'noodle',
+      base: 'pho',
+      broth: 'bone_clear',
+      toppings: ['chashu_pork'],
+      label: 'Translated English Pho',
+      basePrice: 40
+    }),
+    true,
+    'isCustomerFavoriteDish phải khớp theo ID kể cả khi label là tiếng Anh'
+  );
+
+  // Kiểm tra loại trừ nhiều khách đang ngồi cùng lúc & Lv.8-11 có đơn 3 món ở đêm thường
+  let seen3ItemAtLv8 = false;
+  for (let i = 0; i < 200; i++) {
+    const o = generateCustomerOrder(8, false, [], rng, ['guard_minh', 'student_linh', 'driver_tuan'], false, false);
+    assert.ok(
+      o.customerId !== 'guard_minh' && o.customerId !== 'student_linh' && o.customerId !== 'driver_tuan',
+      'Không được sinh trùng các khách đang ngồi ở bàn khác'
+    );
+    if (o.items.length === 3) seen3ItemAtLv8 = true;
+  }
+  assert.equal(seen3ItemAtLv8, true, 'Cấp 8 đêm thường phải sinh được đơn Combo 3 món');
 
   let biasCombos = 0;
   let normalCombos = 0;

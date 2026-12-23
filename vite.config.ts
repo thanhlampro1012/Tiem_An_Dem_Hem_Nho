@@ -9,6 +9,8 @@ export default defineConfig({
     assetsDir: 'assets',
     target: 'es2022',
     sourcemap: false,
+    // Bản một file phải nhúng luôn phông chữ, bản web thì để tệp rời cho trình duyệt nhớ đệm.
+    assetsInlineLimit: isStandalone ? 1_000_000 : 2048,
     chunkSizeWarningLimit: 700,
     ...(isStandalone
       ? {}

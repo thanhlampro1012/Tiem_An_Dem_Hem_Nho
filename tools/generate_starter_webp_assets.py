@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """
-Sinh bộ 55 tệp .webp bán tả thực phân lớp cao cấp (v2.1 Textured Semi-Realistic):
-- Khử răng cưa 2x supersampling + phủ vân gỗ/gốm/thực phẩm hữu cơ + ánh đèn ấm 2700K đa tầng
-- Kênh RGBA tách nền chuẩn cho 53 sprite + 2 lớp nền toàn khung, tổng dung lượng < 1.2 MB
+Sinh bộ 55 tệp .webp bán tả thực phân lớp cao cấp (v3.0 Painterly Semi-Realistic):
+- Khử răng cưa 2x supersampling + phủ ánh đèn ấm 2700K có hướng + viền mực ấm + hạt tranh màu nước hữu cơ
+- 8 chân dung khách quen phân lớp tóc mái/cổ áo/phụ kiện riêng, 9 Decor ánh kim & 35 nguyên liệu bóng sốt
+- Kênh RGBA tách nền chuẩn cho 53 sprite + 2 lớp nền toàn khung, tổng dung lượng < 1.5 MB
 - Khớp 1-1 tuyệt đối với src/data/AssetManifest.ts và ASSET_PIPELINE_55_WEBP_PROMPTS.md.
 """
 from __future__ import annotations
@@ -105,21 +106,35 @@ def draw_radial_disc(
 
 
 def apply_warm_rim_polish(img: Image.Image, seed_key: str, subtle_grain: bool = True) -> Image.Image:
-    """Phủ ánh hắt đèn vàng 2700K nhẹ từ phía trên-trái và hạt tranh màu nước tinh tế chỉ trong vùng có alpha."""
+    """Phủ ánh hắt đèn vàng 2700K nhẹ từ phía trên-trái, viền mực ấm dịu và hạt tranh màu nước chỉ trong vùng có alpha."""
     if not subtle_grain:
         return img
     w, h = img.size
     rng = random.Random(hash(seed_key) & 0xFFFFFFFF)
+
+    # 1. Ánh đèn ấm 2700K mềm ở góc trên-trái (chỉ bám trên pixel có alpha > 0, giữ nguyên nền trong suốt 100%)
+    alpha_ch = img.getchannel("A")
+    warm_wash = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    wd = ImageDraw.Draw(warm_wash)
+    wd.ellipse((-int(w * 0.12), -int(h * 0.14), int(w * 0.72), int(h * 0.62)), fill=(255, 228, 168, 34))
+    warm_wash = warm_wash.filter(ImageFilter.GaussianBlur(max(6, min(w, h) // 14)))
+    wa = warm_wash.getchannel("A")
+    masked_wa = Image.eval(alpha_ch, lambda a: 255 if a > 90 else 0)
+    final_wa = Image.composite(wa, Image.new("L", (w, h), 0), masked_wa)
+    warm_wash.putalpha(final_wa)
+    img = Image.alpha_composite(img, warm_wash)
+
+    # 2. Hạt tranh màu nước hữu cơ tinh tế
     grain = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     gd = ImageDraw.Draw(grain)
-    speck_count = min(240, max(45, (w * h) // 700))
+    speck_count = min(280, max(55, (w * h) // 620))
     for _ in range(speck_count):
         gx = rng.randint(4, max(5, w - 5))
         gy = rng.randint(4, max(5, h - 5))
         _, _, _, a = img.getpixel((gx, gy))
         if a > 120:
-            bright = rng.random() > 0.45
-            col = (255, 246, 215, rng.randint(14, 34)) if bright else (28, 14, 6, rng.randint(14, 32))
+            bright = rng.random() > 0.44
+            col = (255, 246, 215, rng.randint(14, 34)) if bright else (28, 14, 6, rng.randint(14, 30))
             rad = rng.randint(1, 3)
             gd.ellipse((gx - rad, gy - rad, gx + rad, gy + rad), fill=col)
     return Image.alpha_composite(img, grain)
@@ -361,28 +376,63 @@ def render_customer(key: str, w: int, h: int, tint: str) -> Image.Image:
     img = add_soft_shadow(img, (int(w * 0.14), int(h * 0.44), int(w * 0.86), int(h * 0.96)), 125, 15)
     d = ImageDraw.Draw(img)
 
-    # Thân áo khoác có bóng khối & viền sáng ấm 2700K hai bên vai
-    d.pieslice((int(w * 0.11), int(h * 0.46), int(w * 0.89), int(h * 1.19)), 180, 360, fill=(*coat_rgb, 252))
-    d.arc((int(w * 0.12), int(h * 0.47), int(w * 0.88), int(h * 1.18)), 195, 345, fill=(253, 224, 71, 88), width=5)
+    # Thân áo khoác phân khối 3D + ve áo + chi tiết cúc/khóa/dây đeo đặc trưng từng khách
+    coat_dark = lerp_rgb(coat_rgb, (14, 10, 8), 0.35)
+    coat_light = lerp_rgb(coat_rgb, (255, 244, 218), 0.16)
+    d.pieslice((int(w * 0.10), int(h * 0.46), int(w * 0.90), int(h * 1.20)), 180, 360, fill=(*coat_dark, 252))
+    d.pieslice((int(w * 0.13), int(h * 0.47), int(w * 0.87), int(h * 1.18)), 180, 360, fill=(*coat_rgb, 255))
+    d.arc((int(w * 0.12), int(h * 0.47), int(w * 0.88), int(h * 1.18)), 195, 345, fill=(253, 224, 71, 105), width=6)
+    # Nếp vai mềm và đường sống áo giữa
+    d.arc((int(w * 0.18), int(h * 0.50), int(w * 0.46), int(h * 0.84)), 190, 265, fill=(*coat_light, 110), width=5)
+    d.line([(w // 2, int(h * 0.58)), (w // 2, int(h * 0.96))], fill=(*coat_dark, 180), width=5)
+
+    # Phụ kiện áo đặc trưng từng nhân vật
+    if key == "cust_driver_tuan":
+        d.line([(int(w * 0.24), int(h * 0.64)), (int(w * 0.76), int(h * 0.64))], fill=(167, 243, 208, 220), width=10)
+        d.line([(int(w * 0.22), int(h * 0.72)), (int(w * 0.78), int(h * 0.72))], fill=(240, 253, 244, 180), width=4)
+    elif key == "cust_musician_khoa":
+        d.line([(int(w * 0.32), int(h * 0.49)), (int(w * 0.70), int(h * 0.94))], fill=(146, 64, 14, 245), width=16)
+        d.line([(int(w * 0.32), int(h * 0.49)), (int(w * 0.70), int(h * 0.94))], fill=(251, 191, 36, 140), width=4)
+    elif key == "cust_chef_kenji":
+        for bx in (0.43, 0.57):
+            for by in (0.65, 0.75, 0.85):
+                d.ellipse((int(w * bx) - 6, int(h * by) - 6, int(w * bx) + 6, int(h * by) + 6), fill=(229, 231, 235, 240), outline=(31, 41, 55, 220), width=2)
+    elif key == "cust_guard_minh":
+        d.rounded_rectangle((int(w * 0.59), int(h * 0.62), int(w * 0.71), int(h * 0.68)), radius=5, fill=(250, 204, 21, 245), outline=(146, 64, 14, 220), width=2)
+    else:
+        for by in (0.68, 0.80):
+            d.ellipse((w // 2 - 5, int(h * by) - 5, w // 2 + 5, int(h * by) + 5), fill=(253, 230, 138, 210))
+
     # Ve áo chữ V / khăn cổ ấm
     d.ellipse((int(w * 0.33), int(h * 0.46), int(w * 0.67), int(h * 0.60)), fill=(*accent_rgb, 248))
-    d.polygon([(int(w * 0.43), int(h * 0.48)), (int(w * 0.57), int(h * 0.48)), (int(w * 0.50), int(h * 0.64))], fill=(255, 251, 235, 225))
-    # Cổ & gương mặt bán tả thực 3D ấm áp
-    d.rectangle((int(w * 0.43), int(h * 0.40), int(w * 0.57), int(h * 0.52)), fill=(230, 182, 148, 255))
-    # Đôi tai nhỏ hai bên
+    d.polygon([(int(w * 0.43), int(h * 0.48)), (int(w * 0.57), int(h * 0.48)), (int(w * 0.50), int(h * 0.64))], fill=(255, 251, 235, 232))
+    # Cổ có bóng cằm đổ nhẹ & gương mặt bán tả thực 3D ấm áp
+    d.rectangle((int(w * 0.43), int(h * 0.40), int(w * 0.57), int(h * 0.52)), fill=(228, 178, 142, 255))
+    d.ellipse((int(w * 0.42), int(h * 0.43), int(w * 0.58), int(h * 0.49)), fill=(184, 128, 96, 135))
+    # Đôi tai nhỏ hai bên + khuyên tai ngọc cho Bà Sáu
     d.ellipse((int(w * 0.28), int(h * 0.31), int(w * 0.35), int(h * 0.40)), fill=(235, 188, 154, 255))
     d.ellipse((int(w * 0.65), int(h * 0.31), int(w * 0.72), int(h * 0.40)), fill=(235, 188, 154, 255))
-    draw_radial_disc(img, w // 2, int(h * 0.32), int(w * 0.19), int(h * 0.18), (255, 237, 218), (222, 168, 132), 255)
+    if key == "cust_grandma_sau":
+        d.ellipse((int(w * 0.29), int(h * 0.38), int(w * 0.33), int(h * 0.42)), fill=(255, 251, 235, 250))
+        d.ellipse((int(w * 0.67), int(h * 0.38), int(w * 0.71), int(h * 0.42)), fill=(255, 251, 235, 250))
+    draw_radial_disc(img, w // 2, int(h * 0.32), int(w * 0.19), int(h * 0.18), (255, 239, 220), (220, 166, 130), 255)
     # Phấn má ấm nhẹ
-    img = add_glow(img, int(w * 0.39), int(h * 0.38), 16, 9, (244, 114, 182, 72), blur=7)
-    img = add_glow(img, int(w * 0.61), int(h * 0.38), 16, 9, (244, 114, 182, 72), blur=7)
+    img = add_glow(img, int(w * 0.39), int(h * 0.38), 16, 9, (244, 114, 182, 78), blur=7)
+    img = add_glow(img, int(w * 0.61), int(h * 0.38), 16, 9, (244, 114, 182, 78), blur=7)
     d = ImageDraw.Draw(img)
 
+    # Tóc mái & tóc mai buông mềm ôm gương mặt riêng theo giới tính/nhân vật
+    if key in ("cust_student_linh", "cust_office_ha", "cust_streamer_miu"):
+        d.rounded_rectangle((int(w * 0.27), int(h * 0.24), int(w * 0.35), int(h * 0.50)), radius=14, fill=(*hair_rgb, 248))
+        d.rounded_rectangle((int(w * 0.65), int(h * 0.24), int(w * 0.73), int(h * 0.50)), radius=14, fill=(*hair_rgb, 248))
     if accessory == "bun":
         draw_radial_disc(img, w // 2, int(h * 0.12), int(w * 0.11), int(h * 0.07), (241, 245, 249), hair_rgb, 255)
         d = ImageDraw.Draw(img)
-    d.chord((int(w * 0.28), int(h * 0.11), int(w * 0.72), int(h * 0.36)), 170, 10, fill=(*hair_rgb, 255))
-    d.arc((int(w * 0.32), int(h * 0.14), int(w * 0.68), int(h * 0.30)), 200, 330, fill=(254, 240, 138, 80), width=4)
+    d.chord((int(w * 0.27), int(h * 0.11), int(w * 0.73), int(h * 0.36)), 170, 10, fill=(*hair_rgb, 255))
+    # Lọn mái mềm tự nhiên + ánh viền vàng
+    for bx in (0.37, 0.46, 0.56, 0.64):
+        d.polygon([(int(w * (bx - 0.04)), int(h * 0.21)), (int(w * (bx + 0.04)), int(h * 0.21)), (int(w * bx), int(h * 0.28))], fill=(*hair_rgb, 238))
+    d.arc((int(w * 0.32), int(h * 0.14), int(w * 0.68), int(h * 0.30)), 200, 330, fill=(254, 240, 138, 95), width=5)
 
     if accessory == "cap":
         d.chord((int(w * 0.27), int(h * 0.09), int(w * 0.73), int(h * 0.28)), 180, 360, fill=(23, 37, 84, 255))
@@ -625,7 +675,13 @@ def render_ingredient(key: str, w: int, h: int, tint: str) -> Image.Image:
             d.line([(cx - half_w, y), (cx + half_w, y)], fill=(*col, 238))
         if key == "liquid_brown_sugar_milk":
             for sx in (-26, 22):
-                d.line([(cx + sx, int(h * 0.30)), (cx + sx // 2, int(h * 0.56)), (cx + sx, int(h * 0.80))], fill=(69, 26, 3, 165), width=8)
+                d.line([(cx + sx, int(h * 0.30)), (cx + sx // 2, int(h * 0.56)), (cx + sx, int(h * 0.80))], fill=(69, 26, 3, 175), width=9)
+        elif key == "liquid_berry_mint_soda":
+            for bx, by, br in [(-24, 0.36, 6), (18, 0.44, 5), (-10, 0.62, 7), (26, 0.68, 5), (4, 0.28, 4)]:
+                d.ellipse((cx + bx - br, int(h * by) - br, cx + bx + br, int(h * by) + br), outline=(224, 242, 254, 220), width=3)
+        elif key == "liquid_kumquat_honey":
+            draw_radial_disc(img, cx - 16, int(h * 0.34), 18, 14, (254, 249, 195), (22, 163, 74), 235)
+        d.line([(cx - int(w * 0.22), int(h * 0.20)), (cx - int(w * 0.17), int(h * 0.82))], fill=(255, 255, 255, 95), width=6)
         return img
 
     if key == "dtop_boba_pearls":

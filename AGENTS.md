@@ -9,7 +9,7 @@ Tài liệu này định nghĩa bộ quy tắc bắt buộc cho AI Agent trong *
    - Tương thích sẵn với các cổng Web Game (**Poki**, **CrazyGames**, **Itch.io**), **PWA** (`public/manifest.webmanifest`, `public/sw.js`), và đóng gói thẳng ra **iOS / Android App** qua **Capacitor** (`capacitor.config.ts`).
 2. **Đồng Bộ Mã Nguồn 3 Lớp**:
    - `src/state/GameCore.ts`, `src/state/KitchenRecipes.ts`, `src/state/SaveManager.ts` & `src/data/*.ts`: Chứa toàn bộ toán học nấu ăn, tổ hợp công thức phân lớp (`Layered Recipe Schema`), chấm điểm đơn hàng đa món (Multiset Combo Matching), kinh tế học Cấp 1–15 và bảo vệ dữ liệu lưu trữ. Lớp này **thuần khiết (pure TypeScript/ESM)**, không phụ thuộc DOM để kiểm thử tự động bằng Node.js (`tools/headless_gameplay_audit.mjs` & `tools/recipe_service_audit.mjs`).
-   - `src/engine3d/` (`Bistro3DGame.ts`, `Bistro3DConstants.ts`, `StationSystem3D.ts`, `CustomerSystem3D.ts`, `InputCamera3D.ts`, `AlleyWorld3D.ts`, `KitchenAndProps3D.ts`, `Characters3D.ts`, `EnvironmentFx3D.ts`, `FirstPersonRig3D.ts`, `ProceduralPBR.ts`, `WorldOverlay3D.ts`), `src/ui/ShopAndModalsUI.ts`, `src/styles/app.css`, `src/audio/ProceduralAsmrAudio.ts` & `src/main.ts`: Lớp trình diễn 3D First-Person (kèm chế độ Toàn Cảnh 360° phím `V`), âm thanh ASMR Web Audio và giao diện HUD tối giản.
+   - `src/engine3d/` (`Bistro3DGame.ts`, `Bistro3DConstants.ts`, `StationSystem3D.ts`, `CustomerSystem3D.ts`, `InputCamera3D.ts`, `AlleyWorld3D.ts`, `KitchenAndProps3D.ts`, `Characters3D.ts`, `EnvironmentFx3D.ts`, `FirstPersonRig3D.ts`, `Keepsakes3D.ts`, `ProceduralPBR.ts`, `WorldOverlay3D.ts`), `src/ui/` (`ShopAndModalsUI.ts`, `Shutter.ts`, `TalkPanel.ts`), `src/styles/app.css`, `src/audio/ProceduralAsmrAudio.ts` & `src/main.ts`: Lớp trình diễn 3D First-Person (kèm chế độ Toàn Cảnh 360° phím `V`), âm thanh ASMR Web Audio và giao diện HUD tối giản.
    - `PLAY_NOW_MVP.html`: Bản đóng gói độc lập chạy ngay 1 chạm khi mở trực tiếp bằng trình duyệt (không cần chạy server), tự nhúng cả JS và CSS bundle từ Vite qua `python3 tools/build_standalone_mvp.py`. **Mỗi khi sửa `src/` hoặc `index.html`, bắt buộc chạy lại `build_standalone_mvp.py` và `verify_project.py`.**
 
 ## 2. Quy Tắc Kỹ Thuật Bắt Buộc (`Strict Rules`)
@@ -36,6 +36,8 @@ Tài liệu này định nghĩa bộ quy tắc bắt buộc cho AI Agent trong *
 2. **Bộ 55 Ảnh `.webp` (`public/assets/`, `< 3.0 MB`)**: Quản lý tập trung qua `src/data/AssetManifest.ts` (`ASSET_MANIFEST` + `INGREDIENT_ASSET_KEYS`), hiển thị trọn vẹn trong **Cửa Hàng 3D** (9 Decor), **Sổ Ký Ức Khách Quen** (8 chân dung), **Recipe Picker** & **Sổ Thực Đơn 4 Trạm** (35 nguyên liệu), có fallback tự ẩn êm ái khi chạy offline `file://`.
 3. **Tính Năng Pha 1–4**: Chunk-split Three.js (`vite.config.ts` với `VITE_STANDALONE=1` riêng cho `PLAY_NOW_MVP.html`), Onboarding 3 bước Đêm 1, 4 Sự Kiện Đêm + Món Tủ `+30% Xu` (`src/data/NightEventsConfig.ts`), nâng cấp Bé Phụ Bếp 3D (`Lv.0–3`), Chế độ Thâu Đêm Vô Tận (`Endless Mode`), mốc 10 riêng cho cả 8 khách quen (`src/data/Regulars.ts`), 3 kênh Radio Lo-Fi & Guitar Serenade, 3 chủ đề ánh sáng 3D, và song ngữ VI/EN (`src/data/I18n.ts`).
 
+4. **Lời văn và giao diện**: Mỗi khách quen có 4 lần kể trong `src/data/Conversations.ts`, viết đủ VI và EN. Viết như người trong hẻm nói chuyện: câu ngắn, không hoa mỹ, không dấu gạch ngang dài, không dấu chấm giữa. Tên món và tiền chỉ lấy từ `src/data/DishNames.ts`. Giao diện dùng vật liệu thật (cửa cuốn, phiếu giấy, giấy ô ly), không dùng kính mờ. Chữ trên biển 3D vẽ qua `createPaintedTexture`.
+
 ## 4. Quy Trình Kiểm Định Bắt Buộc Sau Mỗi Chỉnh Sửa
 
 Sau khi hoàn thành bất kỳ chỉnh sửa nào trong Anti IDE, AI Agent phải chạy:
@@ -47,4 +49,4 @@ python3 tools/build_standalone_mvp.py
 python3 tools/verify_project.py
 ```
 
-`verify_project.py` kiểm tra toàn bộ cấu trúc tệp, 55 `.webp` + 2 icon PNG PWA, 9/9 Decor 3D, TypeScript strict (`0 any`), DOM ID khớp, CSS Mobile/Low-End, mô phỏng DOM trên `PLAY_NOW_MVP.html`, **1.500 đơn hàng** (`tools/headless_gameplay_audit.mjs`) và **600 đơn hàng** (`tools/recipe_service_audit.mjs`). Chỉ khi báo **`ALL CHECKS PASSED (100%)`**, bản cập nhật mới hoàn tất.
+`verify_project.py` kiểm tra toàn bộ cấu trúc tệp, 55 `.webp` + 2 icon PNG PWA, 9/9 Decor 3D, TypeScript strict (`0 any`), DOM ID khớp, CSS Mobile/Low-End, mô phỏng DOM trên `PLAY_NOW_MVP.html`, **1.500 đơn hàng** (`tools/headless_gameplay_audit.mjs`) **600 đơn hàng** (`tools/recipe_service_audit.mjs`) và phần chuyện, nhật ký, kỷ vật (`tools/story_audit.mjs`). Chỉ khi báo **`ALL CHECKS PASSED (100%)`**, bản cập nhật mới hoàn tất.

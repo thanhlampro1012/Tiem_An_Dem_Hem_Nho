@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { BistroPBRBundle } from './ProceduralPBR.ts';
+import { createPaintedTexture, type BistroPBRBundle } from './ProceduralPBR.ts';
 
 export interface AlleyWalker3D {
   root: THREE.Group;
@@ -17,7 +17,8 @@ export interface AlleyEnvironment3D {
   leftWallGroup: THREE.Group;
   rightWallGroup: THREE.Group;
   neonPuddles: THREE.Mesh[];
-  fairyBulbs: THREE.Mesh[];
+  fairyBulbMesh: THREE.InstancedMesh;
+  fairyBulbPositions: readonly THREE.Vector3[];
   fairyBulbMat: THREE.MeshBasicMaterial;
   volumetricCones: THREE.Mesh[];
   acFanBlades: THREE.Group[];
@@ -25,23 +26,44 @@ export interface AlleyEnvironment3D {
   flickerNeonMat: THREE.MeshBasicMaterial | null;
   clockHourHand: THREE.Group;
   clockMinuteHand: THREE.Group;
-  eaveDrips: THREE.Mesh[];
+  eaveDripMesh: THREE.InstancedMesh;
+  eaveDripPositions: THREE.Vector3[];
+}
+
+function buildInstanced(
+  geo: THREE.BufferGeometry,
+  mat: THREE.Material,
+  matrices: readonly THREE.Matrix4[],
+  castShadow = false,
+  receiveShadow = false
+): THREE.InstancedMesh {
+  const inst = new THREE.InstancedMesh(geo, mat, Math.max(1, matrices.length));
+  for (let i = 0; i < matrices.length; i++) {
+    inst.setMatrixAt(i, matrices[i]!);
+  }
+  inst.count = matrices.length;
+  inst.instanceMatrix.needsUpdate = true;
+  inst.castShadow = castShadow;
+  inst.receiveShadow = receiveShadow;
+  return inst;
 }
 
 function createNightSkyDome3D(): THREE.Group {
   const skyGroup = new THREE.Group();
+  if (typeof document === 'undefined') return skyGroup;
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 256;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    const grad = ctx.createLinearGradient(0, 0, 0, 256);
-    grad.addColorStop(0, '#070b18');
-    grad.addColorStop(0.45, '#0e172c');
-    grad.addColorStop(0.75, '#19223c');
-    grad.addColorStop(1, '#090d16');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 512, 256);
+    // Nền trong suốt + chỉ vẽ vầng chân trời mờ và các ngôi sao để scene.background 3 chủ đề & chu kỳ đêm hiện rõ!
+    ctx.clearRect(0, 0, 512, 256);
+    const horizonGlow = ctx.createLinearGradient(0, 120, 0, 256);
+    horizonGlow.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    horizonGlow.addColorStop(0.65, 'rgba(30, 42, 68, 0.24)');
+    horizonGlow.addColorStop(1, 'rgba(8, 12, 22, 0.45)');
+    ctx.fillStyle = horizonGlow;
+    ctx.fillRect(0, 120, 512, 136);
 
     // Các ngôi sao đêm mờ tự nhiên (seed cố định để nhất quán)
     let seed = 4242;
@@ -53,8 +75,8 @@ function createNightSkyDome3D(): THREE.Group {
       const sx = rnd() * 512;
       const sy = rnd() * 145;
       const r = 0.4 + rnd() * 1.15;
-      const alpha = 0.25 + rnd() * 0.55;
-      ctx.fillStyle = `rgba(226, 238, 255, ${alpha.toFixed(2)})`;
+      const alpha = 0.32 + rnd() * 0.62;
+      ctx.fillStyle = `rgba(232, 242, 255, ${alpha.toFixed(2)})`;
       ctx.beginPath();
       ctx.arc(sx, sy, r, 0, Math.PI * 2);
       ctx.fill();
@@ -64,23 +86,47 @@ function createNightSkyDome3D(): THREE.Group {
   skyTex.colorSpace = THREE.SRGBColorSpace;
   const dome = new THREE.Mesh(
     new THREE.SphereGeometry(62, 20, 14),
-    new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, depthWrite: false, fog: false })
+    new THREE.MeshBasicMaterial({
+      map: skyTex,
+      side: THREE.BackSide,
+      transparent: true,
+      depthWrite: false,
+      fog: false
+    })
   );
   skyGroup.add(dome);
 
-  // Vầng trăng HDR dịu nhẹ soi sáng khu phố 360°
+  // Vầng trăng lưỡi liềm HDR trong suốt (hòa tự nhiên với mọi màu trời Hoàng hôn/Rạng sáng & 3 chủ đề)
+  const moonCanvas = document.createElement('canvas');
+  moonCanvas.width = 128;
+  moonCanvas.height = 128;
+  const mctx = moonCanvas.getContext('2d');
+  if (mctx) {
+    mctx.clearRect(0, 0, 128, 128);
+    mctx.fillStyle = '#ffffff';
+    mctx.beginPath();
+    mctx.arc(64, 64, 52, 0, Math.PI * 2);
+    mctx.fill();
+    mctx.globalCompositeOperation = 'destination-out';
+    mctx.beginPath();
+    mctx.arc(82, 52, 44, 0, Math.PI * 2);
+    mctx.fill();
+  }
+  const moonTex = new THREE.CanvasTexture(moonCanvas);
+  moonTex.colorSpace = THREE.SRGBColorSpace;
   const moonDisc = new THREE.Mesh(
-    new THREE.CircleGeometry(2.1, 20),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(1.45, 1.5, 1.72), toneMapped: false, fog: false })
+    new THREE.PlaneGeometry(4.4, 4.4),
+    new THREE.MeshBasicMaterial({
+      map: moonTex,
+      color: new THREE.Color(1.45, 1.5, 1.72),
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+      fog: false
+    })
   );
   moonDisc.position.set(-18, 22, -26);
   moonDisc.lookAt(0, 0, 0);
-  const moonCut = new THREE.Mesh(
-    new THREE.CircleGeometry(1.78, 20),
-    new THREE.MeshBasicMaterial({ color: 0x0b1224, fog: false })
-  );
-  moonCut.position.set(0.68, 0.42, 0.08);
-  moonDisc.add(moonCut);
   skyGroup.add(moonDisc);
   return skyGroup;
 }
@@ -136,79 +182,9 @@ function createUmbrellaWalker3D(
   return { root, body };
 }
 
-function createBambooPlanter3D(
-  x: number,
-  y: number,
-  z: number,
-  w: number,
-  d: number,
-  pbr: BistroPBRBundle
-): THREE.Group {
-  const g = new THREE.Group();
-  g.position.set(x, y, z);
-
-  const box = new THREE.Mesh(new THREE.BoxGeometry(w, 0.56, d), pbr.darkTimberMat);
-  box.position.y = 0.28;
-  box.castShadow = true;
-  box.receiveShadow = true;
-  const rim = new THREE.Mesh(new THREE.BoxGeometry(w + 0.08, 0.06, d + 0.08), pbr.tableWoodMat);
-  rim.position.y = 0.57;
-  const soil = new THREE.Mesh(
-    new THREE.BoxGeometry(w - 0.1, 0.06, d - 0.1),
-    new THREE.MeshStandardMaterial({ color: 0x2a1d14, roughness: 0.96 })
-  );
-  soil.position.y = 0.54;
-  g.add(box, rim, soil);
-
-  const stalkMat = new THREE.MeshStandardMaterial({ color: 0x4d7c3f, roughness: 0.55 });
-  const leafMat = new THREE.MeshStandardMaterial({ color: 0x1e6032, roughness: 0.78 });
-  const count = Math.max(3, Math.round(Math.max(w, d) * 2.2));
-  for (let i = 0; i < count; i++) {
-    const t = count === 1 ? 0 : i / (count - 1) - 0.5;
-    const sx = w >= d ? t * (w - 0.35) : ((i % 2) - 0.5) * 0.2;
-    const sz = d > w ? t * (d - 0.35) : ((i % 2) - 0.5) * 0.18;
-    const h = 1.15 + (i % 3) * 0.34;
-    const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.042, h, 7), stalkMat);
-    stalk.position.set(sx, 0.54 + h * 0.5, sz);
-    stalk.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.06;
-    const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(0.28 + (i % 2) * 0.08, 1), leafMat);
-    crown.scale.set(1.25, 0.75, 1.15);
-    crown.position.set(sx, 0.54 + h, sz);
-    g.add(stalk, crown);
-  }
-  return g;
-}
-
-function createPottedPlant3D(x: number, y: number, z: number, scale: number, pbr: BistroPBRBundle): THREE.Group {
-  const g = new THREE.Group();
-  g.position.set(x, y, z);
-  g.scale.setScalar(scale);
-
-  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(0.85, 0.85), pbr.contactShadowMat);
-  shadow.rotation.x = -Math.PI / 2;
-  shadow.position.y = 0.015;
-  const pot = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.26, 0.19, 0.38, 12),
-    new THREE.MeshStandardMaterial({ color: 0x9a4826, roughness: 0.72 })
-  );
-  pot.position.y = 0.19;
-  pot.castShadow = true;
-  const leafMat = new THREE.MeshStandardMaterial({ color: 0x1a6838, roughness: 0.72 });
-  for (let i = 0; i < 6; i++) {
-    const a = (i * Math.PI * 2) / 6;
-    const frond = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), leafMat);
-    frond.scale.set(1.3, 0.35, 0.72);
-    frond.position.set(Math.cos(a) * 0.22, 0.56 + (i % 2) * 0.16, Math.sin(a) * 0.22);
-    frond.rotation.set(0.35 * Math.sin(a), -a, -0.35 * Math.cos(a));
-    g.add(frond);
-  }
-  g.add(shadow, pot);
-  return g;
-}
-
 function createClassicBicycle3D(x: number, z: number, rotY: number, pbr: BistroPBRBundle): THREE.Group {
   const g = new THREE.Group();
-  g.position.set(x, 0, z);
+  g.position.set(x, -0.08, z);
   g.rotation.y = rotY;
   g.rotation.z = -0.14; // Dựa nghiêng nhẹ vào tường hẻm!
 
@@ -249,10 +225,11 @@ export function createAlleyWorld3D(pbr: BistroPBRBundle): AlleyEnvironment3D {
   group.add(createNightSkyDome3D());
 
   const neonPuddles: THREE.Mesh[] = [];
-  const fairyBulbs: THREE.Mesh[] = [];
+  const fairyBulbPositions: THREE.Vector3[] = [];
   const volumetricCones: THREE.Mesh[] = [];
   const acFanBlades: THREE.Group[] = [];
   const alleyWalkers: AlleyWalker3D[] = [];
+  const tmpInst = new THREE.Object3D();
 
   // 1. Sàn chính trong quán mở rộng (18.0 x 9.8) + thảm tre lối đi trung tâm + ánh sáng hồ ấm trên sàn gỗ
   const floorMesh = new THREE.Mesh(new THREE.BoxGeometry(18.0, 0.32, 9.8), pbr.woodFloorMat);
@@ -261,14 +238,8 @@ export function createAlleyWorld3D(pbr: BistroPBRBundle): AlleyEnvironment3D {
   floorMesh.name = 'bistro-floor';
   group.add(floorMesh);
 
-  // Thảm cói/tre chạy dọc hành lang trung tâm dẫn ánh nhìn thẳng vào khu bếp ấm
-  const centerRug = new THREE.Mesh(new THREE.PlaneGeometry(2.55, 6.8), pbr.bambooRugMat);
-  centerRug.rotation.x = -Math.PI / 2;
-  centerRug.position.set(0, 0.012, 0.7);
-  centerRug.receiveShadow = true;
-  group.add(centerRug);
-
-  // Hồ ánh sáng vàng ấm dịu hắt xuống mặt gỗ tại khu vực bàn ăn & lối đi (tạo độ tương phản sáng-tối điện ảnh)
+  // Hồ ánh sáng vàng ấm dịu hắt xuống mặt gỗ (gom vào 1 InstancedMesh)
+  const poolMatrices: THREE.Matrix4[] = [];
   for (const [lx, lz, rad] of [
     [-4.8, 0.35, 3.1],
     [4.8, 0.35, 3.1],
@@ -276,11 +247,13 @@ export function createAlleyWorld3D(pbr: BistroPBRBundle): AlleyEnvironment3D {
     [4.8, 3.15, 3.0],
     [0, -1.8, 4.6]
   ] as const) {
-    const pool = new THREE.Mesh(new THREE.PlaneGeometry(rad, rad), pbr.warmLightPoolMat);
-    pool.rotation.x = -Math.PI / 2;
-    pool.position.set(lx, 0.014, lz);
-    group.add(pool);
+    tmpInst.position.set(lx, 0.008, lz);
+    tmpInst.rotation.set(-Math.PI / 2, 0, 0);
+    tmpInst.scale.set(rad, rad, 1);
+    tmpInst.updateMatrix();
+    poolMatrices.push(tmpInst.matrix.clone());
   }
+  group.add(buildInstanced(new THREE.PlaneGeometry(1, 1), pbr.warmLightPoolMat, poolMatrices));
 
   // Nẹp đồng ngăn ngưỡng cửa & thảm dệt đỏ đón khách
   const brassStrip = new THREE.Mesh(new THREE.BoxGeometry(17.6, 0.025, 0.09), pbr.brassMat);
@@ -301,24 +274,134 @@ export function createAlleyWorld3D(pbr: BistroPBRBundle): AlleyEnvironment3D {
 
   // Mái hiên phụ 2 bên cánh sân hiên (không chắn trung tâm & bàn patio!)
   for (const sx of [-7.55, 7.55]) {
-    const wingEave = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.12, 3.2), pbr.corrugatedRoofMat);
-    wingEave.position.set(sx, 3.1, 6.35);
+    const wingEave = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.04, 3.2), pbr.awningMat);
+    wingEave.position.set(sx * 1.09, 3.02, 6.35);
     wingEave.rotation.z = sx < 0 ? 0.14 : -0.14;
     group.add(wingEave);
   }
 
-  // 4 bồn cây trúc xanh tươi tạo ranh giới ấm cúng cho sân hiên ngoài trời
-  group.add(createBambooPlanter3D(-8.3, -0.04, 6.35, 0.72, 2.4, pbr));
-  group.add(createBambooPlanter3D(8.3, -0.04, 6.35, 0.72, 2.4, pbr));
-  group.add(createBambooPlanter3D(-5.0, -0.04, 7.65, 2.5, 0.56, pbr));
-  group.add(createBambooPlanter3D(5.0, -0.04, 7.65, 2.5, 0.56, pbr));
+  // 4 bồn cây trúc xanh tươi (gom toàn bộ thân bồn, thân trúc & tán lá vào 5 InstancedMesh — giảm >50 draw calls!)
+  const planterSpecs: readonly [number, number, number, number, number][] = [
+    [-8.3, -0.04, 6.35, 0.72, 2.4],
+    [8.3, -0.04, 6.35, 0.72, 2.4],
+    [-5.0, -0.04, 7.65, 2.5, 0.56],
+    [5.0, -0.04, 7.65, 2.5, 0.56]
+  ];
+  const pBoxMats: THREE.Matrix4[] = [];
+  const pRimMats: THREE.Matrix4[] = [];
+  const pSoilMats: THREE.Matrix4[] = [];
+  const stalkMats: THREE.Matrix4[] = [];
+  const crownMats: THREE.Matrix4[] = [];
+  for (const [px, py, pz, w, d] of planterSpecs) {
+    tmpInst.position.set(px, py + 0.28, pz);
+    tmpInst.rotation.set(0, 0, 0);
+    tmpInst.scale.set(w, 0.56, d);
+    tmpInst.updateMatrix();
+    pBoxMats.push(tmpInst.matrix.clone());
 
-  // Chậu cây xanh lá lớn đặt ở các góc tạo sức sống thiên nhiên
-  group.add(createPottedPlant3D(-8.2, 0, 3.55, 1.15, pbr));
-  group.add(createPottedPlant3D(-8.2, 0, -4.25, 0.95, pbr));
-  group.add(createPottedPlant3D(8.2, 0, -4.25, 0.95, pbr));
-  group.add(createPottedPlant3D(-2.05, -0.04, 7.55, 0.95, pbr));
-  group.add(createPottedPlant3D(2.05, -0.04, 7.55, 0.95, pbr));
+    tmpInst.position.set(px, py + 0.57, pz);
+    tmpInst.scale.set(w + 0.08, 0.06, d + 0.08);
+    tmpInst.updateMatrix();
+    pRimMats.push(tmpInst.matrix.clone());
+
+    tmpInst.position.set(px, py + 0.54, pz);
+    tmpInst.scale.set(w - 0.1, 0.06, d - 0.1);
+    tmpInst.updateMatrix();
+    pSoilMats.push(tmpInst.matrix.clone());
+
+    const count = Math.max(3, Math.round(Math.max(w, d) * 2.2));
+    for (let i = 0; i < count; i++) {
+      const t = count === 1 ? 0 : i / (count - 1) - 0.5;
+      const sx = px + (w >= d ? t * (w - 0.35) : ((i % 2) - 0.5) * 0.2);
+      const sz = pz + (d > w ? t * (d - 0.35) : ((i % 2) - 0.5) * 0.18);
+      const h = 1.15 + (i % 3) * 0.34;
+      tmpInst.position.set(sx, py + 0.54 + h * 0.5, sz);
+      tmpInst.rotation.set(0, 0, (i % 2 === 0 ? 1 : -1) * 0.06);
+      tmpInst.scale.set(1, h, 1);
+      tmpInst.updateMatrix();
+      stalkMats.push(tmpInst.matrix.clone());
+
+      // Mỗi thân một chùm lá dài rủ ra xung quanh
+      const leaves = 6;
+      for (let k = 0; k < leaves; k++) {
+        const a = (k / leaves) * Math.PI * 2 + i * 0.7;
+        const len = 0.46 + ((i + k) % 3) * 0.09;
+        tmpInst.position.set(sx + Math.cos(a) * len * 0.42, py + 0.6 + h - (k % 2) * 0.12, sz + Math.sin(a) * len * 0.42);
+        tmpInst.rotation.set(0, -a, 0);
+        tmpInst.rotateZ(k % 2 === 0 ? 0.42 : -0.22);
+        tmpInst.scale.set(len * 0.5, 0.018, 0.075);
+        tmpInst.updateMatrix();
+        crownMats.push(tmpInst.matrix.clone());
+      }
+    }
+  }
+  group.add(
+    buildInstanced(new THREE.BoxGeometry(1, 1, 1), pbr.darkTimberMat, pBoxMats, true, true),
+    buildInstanced(new THREE.BoxGeometry(1, 1, 1), pbr.tableWoodMat, pRimMats),
+    buildInstanced(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0x2a1d14, roughness: 0.96 }), pSoilMats),
+    buildInstanced(
+      new THREE.CylinderGeometry(0.032, 0.042, 1, 7),
+      new THREE.MeshStandardMaterial({ color: 0x4d7c3f, roughness: 0.55 }),
+      stalkMats
+    ),
+    buildInstanced(
+      new THREE.SphereGeometry(1, 7, 5),
+      new THREE.MeshStandardMaterial({ color: 0x3f8a45, roughness: 0.7 }),
+      crownMats
+    )
+  );
+
+  // 5 Chậu cây xanh lá lớn (gom 40 mesh vào 3 InstancedMesh)
+  const pottedSpecs: readonly [number, number, number, number][] = [
+    [-8.2, 0, 3.55, 1.15],
+    [-8.2, 0, -4.25, 0.95],
+    [8.2, 0, -4.25, 0.95],
+    [-2.05, -0.04, 7.55, 0.95],
+    [2.05, -0.04, 7.55, 0.95]
+  ];
+  const potShadowMats: THREE.Matrix4[] = [];
+  const potBodyMats: THREE.Matrix4[] = [];
+  const potFrondMats: THREE.Matrix4[] = [];
+  for (const [px, py, pz, sc] of pottedSpecs) {
+    tmpInst.position.set(px, py + 0.015 * sc, pz);
+    tmpInst.rotation.set(-Math.PI / 2, 0, 0);
+    tmpInst.scale.set(0.85 * sc, 0.85 * sc, 1);
+    tmpInst.updateMatrix();
+    potShadowMats.push(tmpInst.matrix.clone());
+
+    tmpInst.position.set(px, py + 0.19 * sc, pz);
+    tmpInst.rotation.set(0, 0, 0);
+    tmpInst.scale.setScalar(sc);
+    tmpInst.updateMatrix();
+    potBodyMats.push(tmpInst.matrix.clone());
+
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI * 2) / 6;
+      tmpInst.position.set(
+        px + Math.cos(a) * 0.22 * sc,
+        py + (0.56 + (i % 2) * 0.16) * sc,
+        pz + Math.sin(a) * 0.22 * sc
+      );
+      tmpInst.rotation.set(0.35 * Math.sin(a), -a, -0.35 * Math.cos(a));
+      tmpInst.scale.set(1.3 * sc, 0.35 * sc, 0.72 * sc);
+      tmpInst.updateMatrix();
+      potFrondMats.push(tmpInst.matrix.clone());
+    }
+  }
+  group.add(
+    buildInstanced(new THREE.PlaneGeometry(1, 1), pbr.contactShadowMat, potShadowMats),
+    buildInstanced(
+      new THREE.CylinderGeometry(0.26, 0.19, 0.38, 12),
+      new THREE.MeshStandardMaterial({ color: 0x9a4826, roughness: 0.72 }),
+      potBodyMats,
+      true
+    ),
+    buildInstanced(
+      new THREE.SphereGeometry(0.22, 8, 6),
+      new THREE.MeshStandardMaterial({ color: 0x1a6838, roughness: 0.72 }),
+      potFrondMats
+    )
+  );
 
   // Bậc đá vỉa hè & mặt đường nhựa ướt mở rộng (z = 8.0..20.0)
   const stoneCurbMat = new THREE.MeshStandardMaterial({ color: 0x3b404c, roughness: 0.82 });
@@ -341,14 +424,17 @@ export function createAlleyWorld3D(pbr: BistroPBRBundle): AlleyEnvironment3D {
   outerDarkGround.position.set(0, -0.12, -2);
   group.add(outerDarkGround);
 
-  // Vạch sơn lề vàng mờ + 2 nắp cống gang & nắp hố ga tròn ngoài đường hẻm
+  // Vạch sơn lề vàng mờ (1 InstancedMesh) + 2 nắp cống gang & nắp hố ga tròn ngoài đường hẻm
   const roadLineMat = new THREE.MeshBasicMaterial({ color: 0xd9a043, transparent: true, opacity: 0.34 });
+  const dashMats: THREE.Matrix4[] = [];
   for (let i = -3; i <= 3; i++) {
-    const dash = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 0.14), roadLineMat);
-    dash.rotation.x = -Math.PI / 2;
-    dash.position.set(i * 3.8, -0.068, 11.4);
-    group.add(dash);
+    tmpInst.position.set(i * 3.8, -0.068, 11.4);
+    tmpInst.rotation.set(-Math.PI / 2, 0, 0);
+    tmpInst.scale.set(1, 1, 1);
+    tmpInst.updateMatrix();
+    dashMats.push(tmpInst.matrix.clone());
   }
+  group.add(buildInstanced(new THREE.PlaneGeometry(2.1, 0.14), roadLineMat, dashMats));
   for (const gx of [-5.8, 5.8]) {
     const grate = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.02, 0.56), pbr.castIronMat);
     grate.position.set(gx, -0.068, 8.65);
@@ -369,9 +455,10 @@ export function createAlleyWorld3D(pbr: BistroPBRBundle): AlleyEnvironment3D {
   ];
   for (const [px, pz, rx, rz, col] of puddleDefs) {
     const pMesh = new THREE.Mesh(
-      new THREE.CircleGeometry(1, 20),
+      new THREE.PlaneGeometry(2.6, 2.6),
       new THREE.MeshBasicMaterial({
         color: col,
+        map: pbr.glowSpriteTex,
         transparent: true,
         opacity: 0.14,
         blending: THREE.AdditiveBlending,
@@ -391,12 +478,12 @@ export function createAlleyWorld3D(pbr: BistroPBRBundle): AlleyEnvironment3D {
   lowerBackWall.receiveShadow = true;
   backWallGroup.add(lowerBackWall);
 
-  const upperBackWall = new THREE.Mesh(new THREE.BoxGeometry(18.2, 1.9, 0.36), pbr.darkTimberMat);
+  const upperBackWall = new THREE.Mesh(new THREE.BoxGeometry(18.2, 1.9, 0.36), pbr.limewashMat);
   upperBackWall.position.set(0, 3.45, -5.14);
   upperBackWall.receiveShadow = true;
   backWallGroup.add(upperBackWall);
 
-  const wallChairRail = new THREE.Mesh(new THREE.BoxGeometry(18.3, 0.1, 0.42), pbr.tableWoodMat);
+  const wallChairRail = new THREE.Mesh(new THREE.BoxGeometry(18.3, 0.1, 0.42), pbr.paintedWoodMat);
   wallChairRail.position.set(0, 2.52, -5.08);
   backWallGroup.add(wallChairRail);
 
@@ -407,7 +494,7 @@ export function createAlleyWorld3D(pbr: BistroPBRBundle): AlleyEnvironment3D {
 
   // 2 khung cửa sổ lá sách gỗ xanh rêu phía góc trái & góc phải tường sau
   for (const sx of [-7.75, 7.75]) {
-    const sFrame = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.35, 0.12), pbr.darkTimberMat);
+    const sFrame = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.35, 0.12), pbr.paintedWoodMat);
     sFrame.position.set(sx, 2.25, -4.94);
     const sGlass = new THREE.Mesh(new THREE.PlaneGeometry(1.56, 1.18), pbr.shojiWindowMat);
     sGlass.position.set(sx, 2.25, -4.87);
@@ -432,7 +519,7 @@ export function createAlleyWorld3D(pbr: BistroPBRBundle): AlleyEnvironment3D {
   rightWallGroup.add(rightWallBack, rightWallFront);
 
   // Ô cửa sổ lá sách lớn trên tường trái & đèn gắn tường bằng đồng 2 bên phòng ăn
-  const leftShojiFrame = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.2, 1.9), pbr.tableWoodMat);
+  const leftShojiFrame = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.2, 1.9), pbr.paintedWoodMat);
   leftShojiFrame.position.set(-8.74, 2.45, -1.9);
   const leftShoji = new THREE.Mesh(new THREE.PlaneGeometry(1.72, 1.02), pbr.shojiWindowMat);
   leftShoji.rotation.y = Math.PI / 2;
@@ -479,7 +566,7 @@ export function createAlleyWorld3D(pbr: BistroPBRBundle): AlleyEnvironment3D {
   const cashier = new THREE.Group();
   cashier.position.set(7.85, 0, -3.4);
   cashier.rotation.y = -0.3;
-  const cashDesk = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.98, 0.92), pbr.darkTimberMat);
+  const cashDesk = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.98, 0.92), pbr.paintedWoodMat);
   cashDesk.position.y = 0.49;
   cashDesk.castShadow = true;
   const cashTop = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.08, 1.02), pbr.tableWoodMat);
@@ -510,8 +597,8 @@ export function createAlleyWorld3D(pbr: BistroPBRBundle): AlleyEnvironment3D {
   group.add(hoodCanopy);
 
   for (const dx of [-3.2, 3.2]) {
-    const hoodDuct = new THREE.Mesh(new THREE.BoxGeometry(1.05, 1.3, 0.72), pbr.brushedSteelMat);
-    hoodDuct.position.set(dx, 3.82, -4.6);
+    const hoodDuct = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.7, 0.72), pbr.brushedSteelMat);
+    hoodDuct.position.set(dx, 3.6, -4.6);
     group.add(hoodDuct);
   }
 
@@ -522,88 +609,115 @@ export function createAlleyWorld3D(pbr: BistroPBRBundle): AlleyEnvironment3D {
   hoodLightStrip.position.set(0, 2.76, -4.02);
   group.add(hoodLightStrip);
 
-  // 3 Đèn chao đồng treo thấp thanh lịch phía trên khu vực quầy bếp
+  // 3 Đèn chao đồng treo thấp thanh lịch phía trên khu vực quầy bếp (3 InstancedMesh)
+  const pCordMats: THREE.Matrix4[] = [];
+  const pShadeMats: THREE.Matrix4[] = [];
+  const pBulbMats: THREE.Matrix4[] = [];
   for (const px of [-3.5, 0, 3.5]) {
-    const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.85, 6), pbr.castIronMat);
-    cord.position.set(px, 3.55, -2.55);
-    const shade = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.18, 14, 1, true), pbr.brassMat);
-    shade.position.set(px, 3.12, -2.55);
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 8), sconceGlowMat);
-    bulb.position.set(px, 3.04, -2.55);
-    group.add(cord, shade, bulb);
+    tmpInst.rotation.set(0, 0, 0);
+    tmpInst.scale.set(1, 1, 1);
+    tmpInst.position.set(px, 3.55, -2.55);
+    tmpInst.updateMatrix();
+    pCordMats.push(tmpInst.matrix.clone());
+    tmpInst.position.set(px, 3.12, -2.55);
+    tmpInst.updateMatrix();
+    pShadeMats.push(tmpInst.matrix.clone());
+    tmpInst.position.set(px, 3.04, -2.55);
+    tmpInst.updateMatrix();
+    pBulbMats.push(tmpInst.matrix.clone());
   }
+  group.add(
+    buildInstanced(new THREE.CylinderGeometry(0.012, 0.012, 0.85, 6), pbr.castIronMat, pCordMats),
+    buildInstanced(new THREE.ConeGeometry(0.26, 0.18, 14, 1, true), pbr.brassMat, pShadeMats),
+    buildInstanced(new THREE.SphereGeometry(0.075, 8, 8), sconceGlowMat, pBulbMats)
+  );
 
-  // Bảng thực đơn phấn & thanh treo dụng cụ gọn cao (thuộc backWallGroup cho Auto-Cutaway 360°)
+  // Bảng thực đơn phấn & thanh treo dụng cụ gọn cao (tránh chồng cửa sổ Shoji phải & kệ gia vị)
   const menuBoard = new THREE.Mesh(
-    new THREE.BoxGeometry(2.35, 1.18, 0.07),
+    new THREE.BoxGeometry(2.15, 1.14, 0.07),
     new THREE.MeshStandardMaterial({ map: pbr.chalkMenuTex, roughness: 0.78 })
   );
-  menuBoard.position.set(6.45, 2.58, -4.9);
+  menuBoard.position.set(5.15, 2.58, -4.9);
   backWallGroup.add(menuBoard);
 
-  const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 4.4, 8), pbr.brassMat);
+  const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 3.1, 8), pbr.brassMat);
   rail.rotation.z = Math.PI / 2;
-  rail.position.set(-4.0, 2.54, -4.88);
+  rail.position.set(-4.55, 2.54, -4.88);
   backWallGroup.add(rail);
 
   // Tờ giấy ghi tay cạnh bếp, chỉ vẽ một lần khi dựng quán.
-  const paper = document.createElement('canvas');
-  paper.width = 384;
-  paper.height = 244;
-  const pen = paper.getContext('2d');
-  if (pen) {
-    pen.fillStyle = '#f6deb0';
-    pen.fillRect(0, 0, 384, 244);
-    pen.fillStyle = '#ac4233';
-    pen.fillRect(0, 0, 384, 14);
-    pen.fillRect(0, 228, 384, 5);
-    pen.textAlign = 'center';
-    pen.font = 'bold 36px Georgia';
-    pen.fillText('HẺM NHỎ', 192, 66);
-    pen.fillStyle = '#3f312a';
-    pen.font = 'italic 38px Georgia';
-    pen.fillText('Ăn thêm hành', 192, 134);
-    pen.fillText('cứ nói cô nha!', 192, 188);
-    pen.fillStyle = '#bf985d';
-    pen.fillRect(140, 0, 104, 24);
-    const noteMap = new THREE.CanvasTexture(paper);
-    noteMap.colorSpace = THREE.SRGBColorSpace;
-    const note = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.432),
-      new THREE.MeshBasicMaterial({ map: noteMap }));
+  if (typeof document !== 'undefined') {
+    const noteMap = createPaintedTexture(384, 244, (pen) => {
+      pen.fillStyle = '#f7f8f4';
+      pen.fillRect(0, 0, 384, 244);
+      pen.fillStyle = 'rgba(232,214,150,0.95)';
+      pen.fillRect(140, 0, 104, 30);
+      pen.textAlign = 'center';
+      pen.fillStyle = '#1f3a93';
+      pen.font = '400 58px "Patrick Hand", sans-serif';
+      pen.fillText('Ăn thêm hành', 192, 118);
+      pen.fillText('cứ nói cô nha!', 192, 186);
+    });
+    const note = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.432), new THREE.MeshBasicMaterial({ map: noteMap }));
     note.position.set(-5.04, 1.87, -4.87);
     note.rotation.z = -0.047;
     backWallGroup.add(note);
   }
+  const utensilHandleMats: THREE.Matrix4[] = [];
+  const utensilSteelTipMats: THREE.Matrix4[] = [];
+  const utensilCopperTipMats: THREE.Matrix4[] = [];
   for (let i = 0; i < 5; i++) {
-    const hx = -5.6 + i * 0.82;
-    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.36, 6), pbr.brushedSteelMat);
-    handle.position.set(hx, 2.36, -4.86);
-    const tip =
-      i === 1
-        ? new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.22, 0.016), pbr.brushedSteelMat)
-        : new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 8), i % 2 === 0 ? pbr.copperMat : pbr.brushedSteelMat);
-    tip.position.set(hx, 2.18, -4.86);
-    backWallGroup.add(handle, tip);
+    const hx = -5.75 + i * 0.6;
+    tmpInst.position.set(hx, 2.36, -4.86);
+    tmpInst.rotation.set(0, 0, 0);
+    tmpInst.scale.set(1, 1, 1);
+    tmpInst.updateMatrix();
+    utensilHandleMats.push(tmpInst.matrix.clone());
+    if (i === 1) {
+      const tip = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.22, 0.016), pbr.brushedSteelMat);
+      tip.position.set(hx, 2.18, -4.86);
+      backWallGroup.add(tip);
+    } else {
+      tmpInst.position.set(hx, 2.18, -4.86);
+      tmpInst.updateMatrix();
+      if (i % 2 === 0) utensilCopperTipMats.push(tmpInst.matrix.clone());
+      else utensilSteelTipMats.push(tmpInst.matrix.clone());
+    }
   }
+  backWallGroup.add(
+    buildInstanced(new THREE.CylinderGeometry(0.015, 0.015, 0.36, 6), pbr.brushedSteelMat, utensilHandleMats),
+    buildInstanced(new THREE.SphereGeometry(0.075, 8, 8), pbr.copperMat, utensilCopperTipMats),
+    buildInstanced(new THREE.SphereGeometry(0.075, 8, 8), pbr.brushedSteelMat, utensilSteelTipMats)
+  );
 
   const bowlShelf = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.07, 0.4), pbr.tableWoodMat);
   bowlShelf.position.set(1.6, 2.56, -4.84);
   backWallGroup.add(bowlShelf);
+  const stackBowlMats: THREE.Matrix4[] = [];
   for (let stack = 0; stack < 3; stack++) {
     for (let b = 0; b < 4; b++) {
-      const sb = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.1, 0.09, 12), pbr.warmCeramicMat);
-      sb.position.set(0.95 + stack * 0.56, 2.64 + b * 0.055, -4.82);
-      backWallGroup.add(sb);
+      tmpInst.position.set(0.95 + stack * 0.56, 2.64 + b * 0.055, -4.82);
+      tmpInst.rotation.set(0, 0, 0);
+      tmpInst.scale.set(1, 1, 1);
+      tmpInst.updateMatrix();
+      stackBowlMats.push(tmpInst.matrix.clone());
     }
   }
+  backWallGroup.add(
+    buildInstanced(new THREE.CylinderGeometry(0.16, 0.1, 0.09, 12), pbr.warmCeramicMat, stackBowlMats)
+  );
 
-  // Chồng xửng hấp dimsum bằng tre đặt cạnh Trạm 1 bốc khói ấm áp
+  // Chồng xửng hấp dimsum bằng tre đặt gọn trên mặt quầy Trạm 1 (1 InstancedMesh)
   const steamerMat = new THREE.MeshStandardMaterial({ color: 0xc29258, roughness: 0.82 });
+  const steamerMats: THREE.Matrix4[] = [];
   for (let st = 0; st < 3; st++) {
-    const tier = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.14, 14), steamerMat);
-    tier.position.set(-6.55, 1.12 + st * 0.14, -4.1);
-    group.add(tier);
+    tmpInst.position.set(-6.08, 1.1 + st * 0.13, -4.18);
+    tmpInst.rotation.set(0, 0, 0);
+    tmpInst.scale.set(1, 1, 1);
+    tmpInst.updateMatrix();
+    steamerMats.push(tmpInst.matrix.clone());
   }
+  group.add(buildInstanced(new THREE.CylinderGeometry(0.22, 0.22, 0.13, 14), steamerMat, steamerMats));
 
   // 6. Mái tôn lượn sóng rộng (19m) + máng xối + giọt nước nhỏ + đồng hồ 3D + bảng hiệu lớn
   const backEave = new THREE.Mesh(new THREE.BoxGeometry(19.0, 0.16, 2.4), pbr.corrugatedRoofMat);
@@ -616,17 +730,23 @@ export function createAlleyWorld3D(pbr: BistroPBRBundle): AlleyEnvironment3D {
   gutter.position.set(0, 4.12, -3.38);
   group.add(gutter);
 
-  const eaveDrips: THREE.Mesh[] = [];
+  const eaveDripPositions: THREE.Vector3[] = [];
   const dripGeo = new THREE.SphereGeometry(0.032, 6, 6);
   const dripMat = new THREE.MeshBasicMaterial({ color: 0xd8f1ff, transparent: true, opacity: 0.72 });
+  const eaveDripMesh = new THREE.InstancedMesh(dripGeo, dripMat, 6);
+  eaveDripMesh.frustumCulled = false;
   for (let i = 0; i < 6; i++) {
-    const drop = new THREE.Mesh(dripGeo, dripMat);
-    drop.scale.set(0.75, 1.8, 0.75);
-    const sideX = i < 3 ? -8.55 + (i - 1) * 0.16 : 8.55 + (i - 4) * 0.16;
-    drop.position.set(sideX, 3.95 - (i % 3) * 1.15, -3.38);
-    group.add(drop);
-    eaveDrips.push(drop);
+    const sideX = i < 3 ? -7.65 + (i - 1) * 0.9 : 7.65 + (i - 4) * 0.9;
+    const p = new THREE.Vector3(sideX, 2.95 - (i % 3) * 0.95, 7.82);
+    eaveDripPositions.push(p);
+    tmpInst.position.copy(p);
+    tmpInst.rotation.set(0, 0, 0);
+    tmpInst.scale.set(0.75, 1.8, 0.75);
+    tmpInst.updateMatrix();
+    eaveDripMesh.setMatrixAt(i, tmpInst.matrix);
   }
+  eaveDripMesh.instanceMatrix.needsUpdate = true;
+  group.add(eaveDripMesh);
 
   // Đồng hồ treo tường khung đồng 3D chạy kim thật theo giờ ca đêm
   const clockGroup = new THREE.Group();
@@ -670,53 +790,75 @@ export function createAlleyWorld3D(pbr: BistroPBRBundle): AlleyEnvironment3D {
     new THREE.BoxGeometry(6.8, 1.38, 0.18),
     new THREE.MeshStandardMaterial({
       map: pbr.signboardTex,
-      emissive: 0xd97706,
+      emissive: 0xffffff,
       emissiveMap: pbr.signboardTex,
-      emissiveIntensity: 0.45,
-      roughness: 0.45
+      emissiveIntensity: 0.62,
+      roughness: 0.6
     })
   );
-  signboard.position.set(0, 4.62, -4.85);
+  signboard.position.set(0, 5.12, -4.6);
+  signboard.rotation.x = -0.12;
   backWallGroup.add(signboard);
 
-  // Dây đèn Edison võng chạy suốt 16.5m dọc mái hiên sau
+  // Dây đèn Edison võng chạy suốt 16.5m dọc mái hiên sau (15 bóng gom vào 1 InstancedMesh)
   const wirePts: THREE.Vector3[] = [];
   const bulbGeo = new THREE.SphereGeometry(0.082, 10, 8);
   const bulbMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 1.55, 0.95), toneMapped: false });
+  const fairyBulbMesh = new THREE.InstancedMesh(bulbGeo, bulbMat, 15);
+  fairyBulbMesh.frustumCulled = false;
+  let bulbIdx = 0;
   for (let i = -7; i <= 7; i++) {
     const x = i * 1.15;
     const sag = Math.cos((i / 7) * Math.PI * 0.5) * 0.26;
     const y = 3.92 - sag;
     wirePts.push(new THREE.Vector3(x, y + 0.08, -3.5));
-    const bulb = new THREE.Mesh(bulbGeo, bulbMat);
-    bulb.position.set(x, y, -3.5);
-    group.add(bulb);
-    fairyBulbs.push(bulb);
+    const bp = new THREE.Vector3(x, y, -3.5);
+    fairyBulbPositions.push(bp);
+    tmpInst.position.copy(bp);
+    tmpInst.rotation.set(0, 0, 0);
+    tmpInst.scale.setScalar(1);
+    tmpInst.updateMatrix();
+    fairyBulbMesh.setMatrixAt(bulbIdx++, tmpInst.matrix);
   }
+  fairyBulbMesh.instanceMatrix.needsUpdate = true;
+  group.add(fairyBulbMesh);
   const fairyWire = new THREE.Mesh(
     new THREE.TubeGeometry(new THREE.CatmullRomCurve3(wirePts), 34, 0.016, 6, false),
     pbr.castIronMat
   );
   group.add(fairyWire);
 
-  // 4 Trụ gỗ cổng góc ngoài (2 trụ cửa phòng ăn + 2 trụ góc sân hiên ngoài trời)
+  // 4 Trụ gỗ cổng góc ngoài (3 InstancedMesh thay vì 12 Mesh)
   const postGeo = new THREE.BoxGeometry(0.32, 2.75, 0.32);
   const armGeo = new THREE.BoxGeometry(0.76, 0.12, 0.12);
+  const postMats: THREE.Matrix4[] = [];
+  const capMats: THREE.Matrix4[] = [];
+  const armMats: THREE.Matrix4[] = [];
   for (const [px, pz] of [
     [-8.85, 4.78],
     [8.85, 4.78],
     [-8.85, 7.65],
     [8.85, 7.65]
   ] as const) {
-    const post = new THREE.Mesh(postGeo, pbr.darkTimberMat);
-    post.position.set(px, 1.36, pz);
-    post.castShadow = true;
-    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.1, 0.42), pbr.castIronMat);
-    cap.position.set(px, 2.76, pz);
-    const arm = new THREE.Mesh(armGeo, pbr.darkTimberMat);
-    arm.position.set(px > 0 ? px - 0.32 : px + 0.32, 2.58, pz);
-    group.add(post, cap, arm);
+    tmpInst.rotation.set(0, 0, 0);
+    tmpInst.scale.set(1, 1, 1);
+    tmpInst.position.set(px, 1.36, pz);
+    tmpInst.updateMatrix();
+    postMats.push(tmpInst.matrix.clone());
+
+    tmpInst.position.set(px, 2.76, pz);
+    tmpInst.updateMatrix();
+    capMats.push(tmpInst.matrix.clone());
+
+    tmpInst.position.set(px > 0 ? px - 0.32 : px + 0.32, 2.58, pz);
+    tmpInst.updateMatrix();
+    armMats.push(tmpInst.matrix.clone());
   }
+  group.add(
+    buildInstanced(postGeo, pbr.paintedWoodMat, postMats, true),
+    buildInstanced(new THREE.BoxGeometry(0.42, 0.1, 0.42), pbr.castIronMat, capMats),
+    buildInstanced(armGeo, pbr.paintedWoodMat, armMats)
+  );
 
   // 7. Phố hẻm đêm nhiều tầng xung quanh: nhà phố 2 tầng có ban công, 5 biển Neon, 2 cột đèn đường, xe máy & xe đạp!
   const warmWinMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.45, 1.15, 0.68), toneMapped: false });
@@ -732,38 +874,49 @@ export function createAlleyWorld3D(pbr: BistroPBRBundle): AlleyEnvironment3D {
   backTowerR.position.set(8.2, 5.6, -10.8);
   group.add(leftHouse, rightHouse, backTowerL, backTowerR);
 
-  // Dãy nhà phố đối diện qua hẻm mưa (z=21.8) & sau lưng quán (z=-15.5) giúp xoay 360° không có góc trống đen!
+  // Dãy nhà phố đối diện qua hẻm mưa (z=21.8) & sau lưng quán (z=-15.5) — gom toàn bộ ~110 ô cửa sổ vào 2 InstancedMesh!
+  const bldgBoxMats: THREE.Matrix4[] = [];
+  const distantLedgeMats: THREE.Matrix4[] = [];
+  const warmWinMats: THREE.Matrix4[] = [];
+  const coolWinMats: THREE.Matrix4[] = [];
+
   const addDistantRow = (zRow: number, faceSign: 1 | -1): void => {
     const heights = [10.4, 8.6, 12.2, 9.5, 11.0];
     heights.forEach((h, idx) => {
       const x = -16 + idx * 8;
-      const bldg = new THREE.Mesh(new THREE.BoxGeometry(7.6, h, 5.2), pbr.alleyPlasterMat);
-      bldg.position.set(x, h * 0.5 - 0.1, zRow);
-      group.add(bldg);
+      tmpInst.position.set(x, h * 0.5 - 0.1, zRow);
+      tmpInst.rotation.set(0, 0, 0);
+      tmpInst.scale.set(7.6, h, 5.2);
+      tmpInst.updateMatrix();
+      bldgBoxMats.push(tmpInst.matrix.clone());
+
       const winCount = 3;
       for (let wi = 0; wi < winCount; wi++) {
         for (let wy = 2.6; wy < h - 1.6; wy += 2.6) {
           const isWarm = (idx + wi + Math.round(wy)) % 2 === 0;
-          const pane = new THREE.Mesh(
-            new THREE.PlaneGeometry(1.15, 1.35),
-            isWarm ? warmWinMat : coolWinMat
-          );
-          pane.position.set(x - 2.0 + wi * 2.0, wy, zRow + faceSign * 2.64);
-          if (faceSign < 0) pane.rotation.y = Math.PI;
-          group.add(pane);
+          tmpInst.position.set(x - 2.0 + wi * 2.0, wy, zRow + faceSign * 2.64);
+          tmpInst.rotation.set(0, faceSign < 0 ? Math.PI : 0, 0);
+          tmpInst.scale.set(1.15, 1.35, 1);
+          tmpInst.updateMatrix();
+          if (isWarm) warmWinMats.push(tmpInst.matrix.clone());
+          else coolWinMats.push(tmpInst.matrix.clone());
         }
       }
       if (idx % 2 === 0) {
-        const ledge = new THREE.Mesh(new THREE.BoxGeometry(7.7, 0.16, 0.55), pbr.castIronMat);
-        ledge.position.set(x, 4.1, zRow + faceSign * 2.75);
-        group.add(ledge);
+        tmpInst.position.set(x, 4.1, zRow + faceSign * 2.75);
+        tmpInst.rotation.set(0, 0, 0);
+        tmpInst.scale.set(7.7, 0.16, 0.55);
+        tmpInst.updateMatrix();
+        distantLedgeMats.push(tmpInst.matrix.clone());
       }
     });
   };
   addDistantRow(21.8, -1);
   addDistantRow(-15.5, 1);
 
-  // Ban công sắt & cửa sổ phát sáng ấm trên nhà phố hai bên + phía xa
+  // Ban công sắt & cửa sổ phát sáng ấm trên nhà phố hai bên (gom chung vào InstancedMesh!)
+  const sideFrameMats: THREE.Matrix4[] = [];
+  const sideLedgeMats: THREE.Matrix4[] = [];
   const winCoords: readonly [number, number, number, boolean][] = [
     [-9.56, 4.9, 1.6, true],
     [-9.56, 4.9, 5.8, false],
@@ -774,15 +927,31 @@ export function createAlleyWorld3D(pbr: BistroPBRBundle): AlleyEnvironment3D {
     [9.56, 7.4, 4.5, true]
   ];
   for (const [wx, wy, wz, isWarm] of winCoords) {
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.55, 1.25), pbr.castIronMat);
-    frame.position.set(wx, wy, wz);
-    const pane = new THREE.Mesh(new THREE.PlaneGeometry(1.04, 1.32), isWarm ? warmWinMat : coolWinMat);
-    pane.rotation.y = wx < 0 ? Math.PI / 2 : -Math.PI / 2;
-    pane.position.set(wx + (wx < 0 ? 0.09 : -0.09), wy, wz);
-    const ledge = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.09, 1.45), pbr.castIronMat);
-    ledge.position.set(wx + (wx < 0 ? 0.18 : -0.18), wy - 0.8, wz);
-    group.add(frame, pane, ledge);
+    tmpInst.position.set(wx, wy, wz);
+    tmpInst.rotation.set(0, 0, 0);
+    tmpInst.scale.set(0.16, 1.55, 1.25);
+    tmpInst.updateMatrix();
+    sideFrameMats.push(tmpInst.matrix.clone());
+
+    tmpInst.position.set(wx + (wx < 0 ? 0.09 : -0.09), wy, wz);
+    tmpInst.rotation.set(0, wx < 0 ? Math.PI / 2 : -Math.PI / 2, 0);
+    tmpInst.scale.set(1.04, 1.32, 1);
+    tmpInst.updateMatrix();
+    if (isWarm) warmWinMats.push(tmpInst.matrix.clone());
+    else coolWinMats.push(tmpInst.matrix.clone());
+
+    tmpInst.position.set(wx + (wx < 0 ? 0.18 : -0.18), wy - 0.8, wz);
+    tmpInst.rotation.set(0, 0, 0);
+    tmpInst.scale.set(0.42, 0.09, 1.45);
+    tmpInst.updateMatrix();
+    sideLedgeMats.push(tmpInst.matrix.clone());
   }
+  group.add(
+    buildInstanced(new THREE.BoxGeometry(1, 1, 1), pbr.alleyPlasterMat, bldgBoxMats),
+    buildInstanced(new THREE.BoxGeometry(1, 1, 1), pbr.castIronMat, [...distantLedgeMats, ...sideFrameMats, ...sideLedgeMats]),
+    buildInstanced(new THREE.PlaneGeometry(1, 1), warmWinMat, warmWinMats),
+    buildInstanced(new THREE.PlaneGeometry(1, 1), coolWinMat, coolWinMats)
+  );
 
   // Cục nóng máy lạnh ngoài hẻm có cánh quạt quay thật
   const acBox = new THREE.Mesh(
@@ -813,18 +982,18 @@ export function createAlleyWorld3D(pbr: BistroPBRBundle): AlleyEnvironment3D {
     const casing = new THREE.Mesh(new THREE.BoxGeometry(scale[0] + 0.08, scale[1] + 0.08, 0.16), pbr.castIronMat);
     casing.position.set(pos[0], pos[1], pos[2]);
     casing.rotation.y = rotY;
-    const faceMat = new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(1.38, 1.38, 1.38), toneMapped: false });
+    const faceMat = new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(0.96, 0.96, 0.96), toneMapped: false });
     if (trackFlicker) flickerNeonMat = faceMat;
     const face = new THREE.Mesh(new THREE.PlaneGeometry(scale[0], scale[1]), faceMat);
     face.position.set(0, 0, 0.085);
     casing.add(face);
     group.add(casing);
   };
-  addNeonSign(pbr.neonTextures.pho, [-9.35, 3.7, 8.6], 0.45, [0.9, 2.45]);
-  addNeonSign(pbr.neonTextures.ramen, [9.35, 3.85, 8.8], -0.45, [0.9, 2.45], true);
-  addNeonSign(pbr.neonTextures.alley, [-9.45, 4.4, -1.6], 0.25, [0.78, 1.65]);
-  addNeonSign(pbr.neonTextures.bunBo, [9.45, 4.6, -1.2], -0.25, [0.82, 2.1]);
-  addNeonSign(pbr.neonTextures.traDa, [-9.4, 6.2, 10.6], 0.35, [0.85, 2.2]);
+  addNeonSign(pbr.neonTextures.pho, [-8.98, 3.7, 8.6], 0.45, [0.9, 2.45]);
+  addNeonSign(pbr.neonTextures.ramen, [8.98, 3.85, 8.8], -0.45, [0.9, 2.45], true);
+  addNeonSign(pbr.neonTextures.alley, [-9.02, 4.55, -1.6], 0.25, [0.78, 1.65]);
+  addNeonSign(pbr.neonTextures.bunBo, [9.0, 4.5, -1.2], -0.25, [0.82, 2.1]);
+  addNeonSign(pbr.neonTextures.traDa, [-9.0, 6.2, 10.6], 0.35, [0.85, 2.2]);
 
   // 2 Cột đèn đường hẻm cổ điển hai bên + chóp tia sáng volumetric rọi xuống mặt đường mưa
   for (const side of [-1, 1] as const) {
@@ -846,7 +1015,7 @@ export function createAlleyWorld3D(pbr: BistroPBRBundle): AlleyEnvironment3D {
       new THREE.MeshBasicMaterial({
         color: 0xffd27d,
         transparent: true,
-        opacity: 0.055,
+        opacity: 0.018,
         side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
         depthWrite: false
@@ -929,11 +1098,11 @@ export function createAlleyWorld3D(pbr: BistroPBRBundle): AlleyEnvironment3D {
 
   // 3 đường dây điện võng chéo trên cao qua phố hẻm đêm
   for (let w = 0; w < 3; w++) {
-    const zPos = 8.4 + w * 2.2;
+    const zPos = -6.2 - w * 0.5;
     const cableCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-12.5, 6.8 + w * 0.45, zPos),
-      new THREE.Vector3(0, 5.95 + w * 0.35, zPos + 0.35),
-      new THREE.Vector3(12.5, 6.7 + w * 0.45, zPos)
+      new THREE.Vector3(-12.5, 8.4 + w * 0.5, zPos),
+      new THREE.Vector3(0.8 * w, 7.0 + w * 0.42, zPos),
+      new THREE.Vector3(12.5, 8.1 + w * 0.5, zPos)
     ]);
     const cable = new THREE.Mesh(new THREE.TubeGeometry(cableCurve, 24, 0.018, 5, false), pbr.castIronMat);
     group.add(cable);
@@ -968,7 +1137,8 @@ export function createAlleyWorld3D(pbr: BistroPBRBundle): AlleyEnvironment3D {
     leftWallGroup,
     rightWallGroup,
     neonPuddles,
-    fairyBulbs,
+    fairyBulbMesh,
+    fairyBulbPositions,
     fairyBulbMat: bulbMat,
     volumetricCones,
     acFanBlades,
@@ -976,6 +1146,7 @@ export function createAlleyWorld3D(pbr: BistroPBRBundle): AlleyEnvironment3D {
     flickerNeonMat,
     clockHourHand,
     clockMinuteHand,
-    eaveDrips
+    eaveDripMesh,
+    eaveDripPositions
   };
 }

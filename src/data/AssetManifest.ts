@@ -129,7 +129,8 @@ export function getAssetEntry(key: string): AssetEntry | undefined {
 export function createAssetThumbImg(
   assetKey: string,
   alt: string,
-  className: string
+  className: string,
+  onFallback?: () => void
 ): HTMLImageElement | null {
   if (typeof document === 'undefined') return null;
   const entry = getAssetEntry(assetKey);
@@ -141,14 +142,26 @@ export function createAssetThumbImg(
   img.loading = 'lazy';
   img.decoding = 'async';
 
+  const isPortal =
+    typeof window !== 'undefined' &&
+    Boolean((window as unknown as { PokiSDK?: unknown; CrazyGames?: unknown }).PokiSDK ||
+      (window as unknown as { CrazyGames?: unknown }).CrazyGames);
+  const canTryPublicFallback =
+    !isPortal &&
+    typeof window !== 'undefined' &&
+    (window.location?.protocol === 'file:' ||
+      window.location?.hostname === 'localhost' ||
+      window.location?.hostname === '127.0.0.1');
+
   let retriedPublicPrefix = false;
   img.addEventListener('error', () => {
-    if (!retriedPublicPrefix) {
+    if (canTryPublicFallback && !retriedPublicPrefix) {
       retriedPublicPrefix = true;
       img.src = `./public/${entry.relativePath}`;
       return;
     }
     img.style.display = 'none';
+    onFallback?.();
   });
   img.src = `./${entry.relativePath}`;
   return img;

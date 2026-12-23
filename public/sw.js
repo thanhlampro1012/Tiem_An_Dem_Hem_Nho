@@ -1,5 +1,5 @@
-/* Offline-first PWA Service Worker for Tiệm Ăn Đêm Hẻm Nhỏ 3D (v11: Phases 1-4 Complete) */
-const CACHE_NAME = 'midnight-alley-bistro-v11';
+/* Offline-first PWA Service Worker for Tiệm Ăn Đêm Hẻm Nhỏ (v13) */
+const CACHE_NAME = 'midnight-alley-bistro-v13';
 const CORE_ASSETS = ['./', './index.html', './manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
@@ -47,13 +47,15 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     caches.match(event.request).then((cached) => {
       if (cached) return cached;
-      return fetch(event.request).then((res) => {
-        if (res && res.status === 200 && res.type === 'basic') {
-          const copy = res.clone();
-          void caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
-        }
-        return res;
-      });
+      return fetch(event.request)
+        .then((res) => {
+          if (res && res.status === 200 && res.type === 'basic') {
+            const copy = res.clone();
+            void caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
+          return res;
+        })
+        .catch(() => new Response('', { status: 503, statusText: 'Offline' }));
     })
   );
 });

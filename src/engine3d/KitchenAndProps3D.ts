@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { DRINK_LIQUIDS } from '../data/RecipesConfig.ts';
 import type { PreparedDish, RequestedDish, StationId } from '../types/game.ts';
 import type { BistroPBRBundle } from './ProceduralPBR.ts';
 
@@ -43,6 +44,17 @@ function getCachedGeo<T extends THREE.BufferGeometry>(key: string, factory: () =
     DISH_GEO_CACHE[key] = g;
   }
   return g;
+}
+
+export function disposeDishCaches(): void {
+  for (const key of Object.keys(DISH_MAT_CACHE)) {
+    DISH_MAT_CACHE[key]?.dispose();
+    delete DISH_MAT_CACHE[key];
+  }
+  for (const key of Object.keys(DISH_GEO_CACHE)) {
+    DISH_GEO_CACHE[key]?.dispose();
+    delete DISH_GEO_CACHE[key];
+  }
 }
 
 export interface Table3DRig {
@@ -205,30 +217,43 @@ export function createDish3D(
     const platter = new THREE.Mesh(getCachedGeo('g_plat', () => new THREE.BoxGeometry(0.54, 0.045, 0.32)), pbr.tableWoodMat);
     platter.position.y = 0.022;
     const stickMat = getCachedMat('g_stick', { color: 0xf1d299, roughness: 0.65 });
-    const meatMat = getCachedMat(isBurnt ? 'g_meat_burnt' : 'g_meat_' + variantColor, {
-      color: isBurnt ? 0x262220 : variantColor,
-      roughness: isBurnt ? 0.92 : 0.22,
-      metalness: isBurnt ? 0 : 0.1
+    const searColor = isBurnt
+      ? 0x262220
+      : prepStage === 1
+        ? new THREE.Color(variantColor).lerp(new THREE.Color(0xf6c9a8), 0.38).getHex()
+        : prepStage === 2
+          ? new THREE.Color(variantColor).lerp(new THREE.Color(0x9a3412), 0.16).getHex()
+          : new THREE.Color(variantColor).lerp(new THREE.Color(0x5c240a), 0.24).getHex();
+    const meatMat = getCachedMat(isBurnt ? 'g_meat_burnt' : `g_meat_${variantColor}_s${prepStage}`, {
+      color: searColor,
+      roughness: isBurnt ? 0.92 : prepStage === 1 ? 0.44 : prepStage === 2 ? 0.28 : 0.16,
+      metalness: isBurnt ? 0 : prepStage === 3 ? 0.15 : 0.06
     });
     const vegMat = getCachedMat('g_veg', { color: 0x4d7c0f, roughness: 0.55 });
     const stickGeo = getCachedGeo('g_stick', () => new THREE.CylinderGeometry(0.01, 0.01, 0.5, 6));
     const chunkGeo = getCachedGeo('g_chunk_round', () => new THREE.SphereGeometry(0.058, 10, 8));
     const searGeo = getCachedGeo('g_sear', () => new THREE.BoxGeometry(0.09, 0.008, 0.016));
-    const searMat = getCachedMat('g_sear', { color: 0x1c1410, roughness: 0.92 });
+    const searMat = getCachedMat(`g_sear_s${prepStage}`, {
+      color: prepStage === 1 ? 0x5c3a28 : prepStage === 2 ? 0x2e1a12 : 0x180e0a,
+      roughness: 0.9
+    });
     const sesameGeo = getCachedGeo('g_sesame', () => new THREE.SphereGeometry(0.009, 5, 5));
     const sesameMat = getCachedMat('g_sesame', { color: 0xfef3c7, roughness: 0.55 });
     const vegGeo = getCachedGeo('g_veg', () => new THREE.BoxGeometry(0.04, 0.065, 0.075));
 
+    const grillFood = new THREE.Group();
+    grillFood.name = 'grill-food-flip';
+    grillFood.position.y = 0.095;
     if (recipe?.station === 'grill' && recipe.base === 'garlic_bread') {
       const breadGeo = getCachedGeo('gb_slice', () => new THREE.BoxGeometry(0.11, 0.055, 0.2));
-      const breadMat = getCachedMat('gb_crust_' + isBurnt, {
-        color: isBurnt ? 0x3b1f10 : 0xd99b38,
-        roughness: isBurnt ? 0.92 : 0.65
+      const breadMat = getCachedMat(`gb_crust_${isBurnt}_s${prepStage}`, {
+        color: isBurnt ? 0x3b1f10 : prepStage === 1 ? 0xf3d499 : prepStage === 2 ? 0xe0ab4a : 0xc27b22,
+        roughness: isBurnt ? 0.92 : prepStage === 3 ? 0.48 : 0.65
       });
       const butterGeo = getCachedGeo('gb_butter', () => new THREE.BoxGeometry(0.092, 0.012, 0.165));
-      const butterMat = getCachedMat('gb_butter_' + isBurnt, {
-        color: isBurnt ? 0x4b2e16 : 0xfde047,
-        roughness: isBurnt ? 0.85 : 0.24
+      const butterMat = getCachedMat(`gb_butter_${isBurnt}_s${prepStage}`, {
+        color: isBurnt ? 0x4b2e16 : prepStage === 3 ? 0xf59e0b : 0xfde047,
+        roughness: isBurnt ? 0.85 : 0.2
       });
       const herbGeo = getCachedGeo('gb_herb', () => new THREE.BoxGeometry(0.016, 0.01, 0.016));
       const herbMat = getCachedMat('gb_herb', { color: 0x4ade80, roughness: 0.7 });
@@ -238,46 +263,46 @@ export function createDish3D(
         [0.12, -0.01, 0.28]
       ] as const) {
         const slice = new THREE.Mesh(breadGeo, breadMat);
-        slice.position.set(bx, 0.078, bz);
+        slice.position.set(bx, -0.017, bz);
         slice.rotation.set(0, ry, -0.14);
         const butter = new THREE.Mesh(butterGeo, butterMat);
-        butter.position.set(bx, 0.107, bz);
+        butter.position.set(bx, 0.012, bz);
         butter.rotation.set(0, ry, -0.14);
         const herb = new THREE.Mesh(herbGeo, herbMat);
-        herb.position.set(bx + 0.015, 0.116, bz - 0.02);
-        g.add(slice, butter, herb);
+        herb.position.set(bx + 0.015, 0.021, bz - 0.02);
+        grillFood.add(slice, butter, herb);
       }
-      g.add(platter);
+      g.add(platter, grillFood);
       return g;
     }
-    // 2 xiên thịt nướng bo tròn bóng mật ong có vệt cháy xém & mè rang
+    // 2 xiên thịt nướng bo tròn bóng mật ong có vệt cháy xém & mè rang (gom trong grillFood để lật không úp khay gỗ!)
     const hasSesame = recipe?.station === 'grill' && recipe.sesame;
     for (const sz of [-0.065, 0.065]) {
       const stick = new THREE.Mesh(stickGeo, stickMat);
       stick.rotation.z = Math.PI / 2;
-      stick.position.set(0, 0.095, sz);
-      g.add(stick);
+      stick.position.set(0, 0, sz);
+      grillFood.add(stick);
       for (let i = -1; i <= 1; i++) {
         const chunk = new THREE.Mesh(chunkGeo, meatMat);
         chunk.scale.set(1.18, 0.84, 0.96);
-        chunk.position.set(i * 0.13, 0.095, sz);
+        chunk.position.set(i * 0.13, 0, sz);
         chunk.rotation.set(0.1 * i, 0.15 * i, 0.08);
-        g.add(chunk);
+        grillFood.add(chunk);
         const sear = new THREE.Mesh(searGeo, searMat);
-        sear.position.set(i * 0.13, 0.142, sz);
+        sear.position.set(i * 0.13, 0.047, sz);
         sear.rotation.y = 0.45;
-        g.add(sear);
+        grillFood.add(sear);
         if (hasSesame && !isBurnt) {
           const seed = new THREE.Mesh(sesameGeo, sesameMat);
-          seed.position.set(i * 0.13 + 0.02, 0.145, sz + 0.018);
-          g.add(seed);
+          seed.position.set(i * 0.13 + 0.02, 0.05, sz + 0.018);
+          grillFood.add(seed);
         }
       }
       const greenBit = new THREE.Mesh(vegGeo, vegMat);
-      greenBit.position.set(0.065, 0.095, sz);
-      g.add(greenBit);
+      greenBit.position.set(0.065, 0, sz);
+      grillFood.add(greenBit);
     }
-    g.add(platter);
+    g.add(platter, grillFood);
     return g;
   }
 
@@ -349,7 +374,14 @@ export function createDish3D(
     return g;
   }
 
-  // Ly nước 2 tầng Ombre trong suốt có đá viên, nắp ép kín & ống hút nghiêng
+  // Ly nước 2 tầng Ombre thật theo DRINK_LIQUIDS (topColor / bottomColor), thạch dừa vuông trong suốt & trân châu lắng đáy!
+  const drinkDef =
+    recipe?.station === 'drink'
+      ? DRINK_LIQUIDS.find((d) => d.id === recipe.liquid) ?? DRINK_LIQUIDS[0]!
+      : null;
+  const lowerHex = drinkDef ? new THREE.Color(drinkDef.bottomColor).getHex() : variantColor;
+  const upperHex = drinkDef ? new THREE.Color(drinkDef.topColor).getHex() : 0xfef08a;
+
   const outerCup = new THREE.Mesh(
     getCachedGeo('dr_cup', () => new THREE.CylinderGeometry(0.125, 0.092, 0.35, 16)),
     getCachedMat('dr_cup', {
@@ -361,21 +393,26 @@ export function createDish3D(
     })
   );
   outerCup.position.y = 0.175;
+  // Gom 2 tầng nước vào 1 nhóm có tâm đáy y=0.02 để khi rót nước dâng liền mạch không bị tách hở giữa 2 lớp!
+  const liquidGroup = new THREE.Group();
+  liquidGroup.name = 'dish-drink-fill';
+  liquidGroup.position.y = 0.02;
   const liquidLower = new THREE.Mesh(
     getCachedGeo('dr_l1', () => new THREE.CylinderGeometry(0.104, 0.085, 0.16, 14)),
-    getCachedMat(`dr_l1_${variantColor}`, { color: variantColor, roughness: 0.16, transparent: true, opacity: 0.9 })
+    getCachedMat(`dr_l1_${lowerHex}`, { color: lowerHex, roughness: 0.16, transparent: true, opacity: 0.9 })
   );
-  liquidLower.name = 'dish-drink-fill';
-  liquidLower.position.y = 0.1;
+  liquidLower.position.y = 0.08;
   const liquidUpper = new THREE.Mesh(
     getCachedGeo('dr_l2', () => new THREE.CylinderGeometry(0.114, 0.104, 0.13, 14)),
-    getCachedMat('dr_l2', { color: 0xfef08a, roughness: 0.18, transparent: true, opacity: 0.72 })
+    getCachedMat(`dr_l2_${upperHex}`, { color: upperHex, roughness: 0.18, transparent: true, opacity: 0.78 })
   );
-  liquidUpper.name = 'dish-drink-fill';
-  liquidUpper.position.y = 0.24;
+  liquidUpper.position.y = 0.22;
 
   g.add(outerCup);
-  if (prepStage > 1) g.add(liquidLower);
+  if (prepStage > 1) {
+    liquidGroup.add(liquidLower, liquidUpper);
+    g.add(liquidGroup);
+  }
 
   const iceMat = getCachedMat('dr_ice', { color: 0xe0f2fe, roughness: 0.1, transparent: true, opacity: 0.75 });
   const iceGeo = getCachedGeo('dr_ice', () => new THREE.BoxGeometry(0.055, 0.055, 0.055));
@@ -387,18 +424,41 @@ export function createDish3D(
   }
   if (prepStage === 1) return g;
   if (recipe?.station === 'drink' && recipe.topping) {
-    const color = { peach_slices: 0xffa335, boba_pearls: 0x291711, coconut_jelly: 0xfff9de }[recipe.topping];
-    for (let i = 0; i < 4; i++) {
-      const pearl = new THREE.Mesh(
-        getCachedGeo('pearl', () => new THREE.SphereGeometry(0.022, 8, 6)),
-        getCachedMat('pearl_' + color, { color, roughness: 0.3 })
-      );
-      pearl.position.set(0.07 * Math.cos(i * 1.57), 0.31, 0.07 * Math.sin(i * 1.57));
-      if (recipe.topping === 'peach_slices') pearl.scale.set(1.9, 0.8, 0.85);
-      g.add(pearl);
+    if (recipe.topping === 'coconut_jelly') {
+      const jellyGeo = getCachedGeo('jelly_cube', () => new THREE.BoxGeometry(0.036, 0.03, 0.036));
+      const jellyMat = getCachedMat('jelly_mat', {
+        color: 0xf8fafc,
+        roughness: 0.12,
+        transparent: true,
+        opacity: 0.78
+      });
+      for (let i = 0; i < 4; i++) {
+        const cube = new THREE.Mesh(jellyGeo, jellyMat);
+        cube.position.set(0.062 * Math.cos(i * 1.57 + 0.3), 0.295 + (i % 2) * 0.015, 0.062 * Math.sin(i * 1.57 + 0.3));
+        cube.rotation.set(0.25 * i, 0.5 * i, 0.2);
+        g.add(cube);
+      }
+    } else if (recipe.topping === 'boba_pearls') {
+      const bobaGeo = getCachedGeo('pearl', () => new THREE.SphereGeometry(0.022, 8, 6));
+      const bobaMat = getCachedMat('boba_gloss', { color: 0x24130d, roughness: 0.16, metalness: 0.1 });
+      for (let i = 0; i < 5; i++) {
+        const a = (i * Math.PI * 2) / 5;
+        const pearl = new THREE.Mesh(bobaGeo, bobaMat);
+        pearl.position.set(0.052 * Math.cos(a), 0.048 + (i % 2) * 0.014, 0.052 * Math.sin(a));
+        g.add(pearl);
+      }
+    } else {
+      const peachGeo = getCachedGeo('pearl', () => new THREE.SphereGeometry(0.022, 8, 6));
+      const peachMat = getCachedMat('peach_slice_m', { color: 0xffa335, roughness: 0.26 });
+      for (let i = 0; i < 4; i++) {
+        const slice = new THREE.Mesh(peachGeo, peachMat);
+        slice.position.set(0.068 * Math.cos(i * 1.57), 0.305, 0.068 * Math.sin(i * 1.57));
+        slice.scale.set(1.9, 0.72, 0.85);
+        slice.rotation.y = i * 1.57;
+        g.add(slice);
+      }
     }
   }
-  g.add(liquidUpper);
   if (prepStage === 2) return g;
 
   const lid = new THREE.Mesh(getCachedGeo('dr_lid', () => new THREE.CylinderGeometry(0.13, 0.13, 0.025, 16)), pbr.warmCeramicMat);
@@ -434,23 +494,43 @@ export function createCookingStation3D(
   root.position.copy(pos);
 
   // Thân tủ bếp gỗ tối + mặt inox chống dính có viền bo chuyên nghiệp
-  const body = new THREE.Mesh(new THREE.BoxGeometry(2.26, 0.96, 1.44), pbr.darkTimberMat);
+  const body = new THREE.Mesh(getCachedGeo('st_body', () => new THREE.BoxGeometry(2.26, 0.96, 1.44)), pbr.kitchenTileMat);
   body.position.y = 0.48;
   body.castShadow = true;
   body.receiveShadow = true;
   root.add(body);
 
-  // Mặt tủ có tay nắm đồng tinh tế ở phía trước
-  for (const hx of [-0.52, 0.52]) {
-    const door = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.72, 0.04), pbr.tableWoodMat);
-    door.position.set(hx, 0.46, 0.73);
-    const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.04, 8), pbr.brassMat);
-    knob.rotation.x = Math.PI / 2;
-    knob.position.set(hx > 0 ? 0.14 : -0.14, 0.52, 0.76);
-    root.add(door, knob);
-  }
+  // Mặt tủ có tay nắm đồng tinh tế ở phía trước (gom vào 2 InstancedMesh)
+  const stTmp = new THREE.Object3D();
+  const doorInst = new THREE.InstancedMesh(
+    getCachedGeo('st_door', () => new THREE.BoxGeometry(0.92, 0.72, 0.04)),
+    pbr.paintedWoodMat,
+    2
+  );
+  const knobInst = new THREE.InstancedMesh(
+    getCachedGeo('st_knob', () => new THREE.CylinderGeometry(0.028, 0.028, 0.04, 8)),
+    pbr.brushedSteelMat,
+    2
+  );
+  const doorXs = [-0.52, 0.52] as const;
+  for (let i = 0; i < 2; i++) {
+    const hx = doorXs[i]!;
+    stTmp.position.set(hx, 0.46, 0.73);
+    stTmp.rotation.set(0, 0, 0);
+    stTmp.scale.set(1, 1, 1);
+    stTmp.updateMatrix();
+    doorInst.setMatrixAt(i, stTmp.matrix);
 
-  const counterTop = new THREE.Mesh(new THREE.BoxGeometry(2.38, 0.09, 1.54), pbr.brushedSteelMat);
+    stTmp.position.set(hx > 0 ? 0.14 : -0.14, 0.52, 0.76);
+    stTmp.rotation.set(Math.PI / 2, 0, 0);
+    stTmp.updateMatrix();
+    knobInst.setMatrixAt(i, stTmp.matrix);
+  }
+  doorInst.instanceMatrix.needsUpdate = true;
+  knobInst.instanceMatrix.needsUpdate = true;
+  root.add(doorInst, knobInst);
+
+  const counterTop = new THREE.Mesh(getCachedGeo('st_top', () => new THREE.BoxGeometry(2.38, 0.09, 1.54)), pbr.brushedSteelMat);
   counterTop.position.y = 1.0;
   counterTop.castShadow = true;
   counterTop.receiveShadow = true;
@@ -468,17 +548,17 @@ export function createCookingStation3D(
   let sealerLeverRig: THREE.Group | null = null;
 
   if (stationId === 'noodle') {
-    // 2 Nồi nước hầm inox đôi + giỏ trụng mì cán gỗ
+    // 2 Nồi nước hầm inox đôi đặt gọn tách biệt với tủ kính phở mép trái (không xuyên vật thể)
     const potData: readonly [number, number][] = [
-      [-0.5, 0xd4a038],
-      [0.44, 0xc2341b]
+      [-0.24, 0xd4a038],
+      [0.56, 0xc2341b]
     ];
     for (const [px, brothCol] of potData) {
-      const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.39, 0.40, 32), pbr.brushedSteelMat);
-      pot.position.set(px, 1.24, -0.12);
+      const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.34, 0.4, 28), pbr.brushedSteelMat);
+      pot.position.set(px, 1.24, -0.14);
       pot.castShadow = true;
       const broth = new THREE.Mesh(
-        new THREE.CircleGeometry(0.403, 32),
+        new THREE.CircleGeometry(0.343, 28),
         new THREE.MeshStandardMaterial({
           color: brothCol,
           roughness: 0.16,
@@ -487,34 +567,34 @@ export function createCookingStation3D(
         })
       );
       broth.rotation.x = -Math.PI / 2;
-      broth.position.set(px, 1.445, -0.12);
-      const lip = new THREE.Mesh(new THREE.TorusGeometry(0.412, 0.014, 6, 32), pbr.brushedSteelMat);
+      broth.position.set(px, 1.445, -0.14);
+      const lip = new THREE.Mesh(new THREE.TorusGeometry(0.352, 0.014, 6, 28), pbr.brushedSteelMat);
       lip.rotation.x = Math.PI / 2;
-      lip.position.set(px, 1.45, -0.12);
-      const grip = new THREE.Mesh(new THREE.TorusGeometry(0.084, 0.013, 6, 16, Math.PI), pbr.copperMat);
-      grip.position.set(px, 1.32, 0.285);
+      lip.position.set(px, 1.45, -0.14);
+      const grip = new THREE.Mesh(new THREE.TorusGeometry(0.076, 0.012, 6, 16, Math.PI), pbr.copperMat);
+      grip.position.set(px, 1.32, 0.215);
       grip.rotation.x = Math.PI / 2;
       root.add(pot, broth, lip, grip);
     }
     // Muôi múc nước dùng đồng gác miệng nồi
     const ladle = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.62, 6), pbr.copperMat);
-    ladle.position.set(-0.22, 1.54, 0.12);
+    ladle.position.set(0.02, 1.54, 0.08);
     ladle.rotation.set(0.45, 0, -0.35);
     root.add(ladle);
 
-    // Tủ kính xe Phở truyền thống Việt Nam lệch mép trái (không chắn góc nhìn Counter POV vào tô đang làm!)
-    const cabFrame = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.74, 0.56), pbr.brushedSteelMat);
-    cabFrame.position.set(-0.84, 1.4, 0.08);
+    // Tủ kính xe Phở truyền thống Việt Nam đặt gọn trên mép trái quầy (0 tràn mép, 0 chạm nồi)
+    const cabFrame = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.72, 0.5), pbr.brushedSteelMat);
+    cabFrame.position.set(-0.92, 1.38, 0.06);
     cabFrame.castShadow = true;
-    const cabFront = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.7), pbr.phoCabinetDecalMat);
-    cabFront.position.set(-0.84, 1.4, 0.37);
-    const cabTop = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.04, 0.6), pbr.brushedSteelMat);
-    cabTop.position.set(-0.84, 1.78, 0.08);
+    const cabFront = new THREE.Mesh(new THREE.PlaneGeometry(0.44, 0.68), pbr.phoCabinetDecalMat);
+    cabFront.position.set(-0.92, 1.38, 0.32);
+    const cabTop = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.04, 0.54), pbr.brushedSteelMat);
+    cabTop.position.set(-0.92, 1.75, 0.06);
     root.add(cabFrame, cabFront, cabTop);
 
     // Dụng cụ múc 3D vật lý Trạm 1: Vợt trụng mì + Muôi múc nước dùng + Dòng nước chan + Đôi đũa gắp topping
     strainerRig = new THREE.Group();
-    strainerRig.position.set(-0.46, 1.46, -0.08);
+    strainerRig.position.set(-0.24, 1.46, -0.1);
     const stCup = new THREE.Mesh(
       new THREE.CylinderGeometry(0.16, 0.12, 0.18, 12, 1, true),
       getCachedMat('st_wire', { color: 0xe2e8f0, metalness: 0.78, roughness: 0.3, wireframe: true })
@@ -537,7 +617,7 @@ export function createCookingStation3D(
     root.add(strainerRig);
 
     ladleRig = new THREE.Group();
-    ladleRig.position.set(0.46, 1.48, -0.1);
+    ladleRig.position.set(0.54, 1.48, -0.12);
     const lBowl = new THREE.Mesh(
       new THREE.SphereGeometry(0.12, 12, 8, 0, Math.PI * 2, Math.PI * 0.45, Math.PI * 0.55),
       pbr.copperMat
@@ -594,26 +674,43 @@ export function createCookingStation3D(
     coalMesh.position.set(-0.08, 1.24, -0.04);
     root.add(coalMesh);
 
-    // Các cục than hoa gồ ghề tạo chiều sâu
-    const emberMat = new THREE.MeshStandardMaterial({
+    // Các cục than hoa gồ ghề tạo chiều sâu (gom 9 cục thành 1 InstancedMesh)
+    const emberMat = getCachedMat('gr_ember', {
       color: 0x3b180e,
       emissive: 0xd9380b,
       emissiveIntensity: 0.85,
       roughness: 0.9
     });
+    const emberInst = new THREE.InstancedMesh(
+      getCachedGeo('gr_ember', () => new THREE.DodecahedronGeometry(0.09, 0)),
+      emberMat,
+      9
+    );
     for (let i = 0; i < 9; i++) {
-      const lump = new THREE.Mesh(new THREE.DodecahedronGeometry(0.09, 0), emberMat);
-      lump.position.set(-0.65 + (i % 5) * 0.29, 1.28, -0.22 + Math.floor(i / 5) * 0.36);
-      root.add(lump);
+      stTmp.position.set(-0.65 + (i % 5) * 0.29, 1.28, -0.22 + Math.floor(i / 5) * 0.36);
+      stTmp.rotation.set(0, 0, 0);
+      stTmp.scale.set(1, 1, 1);
+      stTmp.updateMatrix();
+      emberInst.setMatrixAt(i, stTmp.matrix);
     }
+    emberInst.instanceMatrix.needsUpdate = true;
+    root.add(emberInst);
 
-    // Thanh vỉ nướng gang song song
+    // 11 Thanh vỉ nướng gang song song (1 InstancedMesh)
+    const grateInst = new THREE.InstancedMesh(
+      getCachedGeo('gr_bar', () => new THREE.CylinderGeometry(0.013, 0.013, 0.88, 6)),
+      pbr.castIronMat,
+      11
+    );
     for (let i = -5; i <= 5; i++) {
-      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.88, 6), pbr.castIronMat);
-      bar.rotation.x = Math.PI / 2;
-      bar.position.set(-0.08 + i * 0.145, 1.32, -0.04);
-      root.add(bar);
+      stTmp.position.set(-0.08 + i * 0.145, 1.32, -0.04);
+      stTmp.rotation.set(Math.PI / 2, 0, 0);
+      stTmp.scale.set(1, 1, 1);
+      stTmp.updateMatrix();
+      grateInst.setMatrixAt(i + 5, stTmp.matrix);
     }
+    grateInst.instanceMatrix.needsUpdate = true;
+    root.add(grateInst);
 
     // Lọ sốt mật ong & chổi quét sốt 3D quét bóng xiên nướng!
     const jar = new THREE.Mesh(
@@ -777,56 +874,76 @@ export function createDiningTable3D(
   const topY = isBarCounter ? 0.9 : 0.82;
   const topW = isBarCounter ? 2.04 : 1.82;
   const topD = isBarCounter ? 1.02 : 1.18;
-  const tableTop = new THREE.Mesh(new THREE.BoxGeometry(topW, 0.1, topD), pbr.tableWoodMat);
+  const tableTop = new THREE.Mesh(new THREE.BoxGeometry(topW, 0.06, topD), isBarCounter ? pbr.tableWoodMat : pbr.brushedSteelMat);
   tableTop.position.y = topY;
   tableTop.castShadow = true;
   tableTop.receiveShadow = true;
   root.add(tableTop);
 
-  const apron = new THREE.Mesh(new THREE.BoxGeometry(topW - 0.2, 0.11, topD - 0.2), pbr.darkTimberMat);
+  const apron = new THREE.Mesh(new THREE.BoxGeometry(topW - 0.2, 0.09, topD - 0.2), isBarCounter ? pbr.paintedWoodMat : pbr.brushedSteelMat);
   apron.position.y = topY - 0.1;
   root.add(apron);
 
   const legH = topY - 0.04;
-  const legGeo = new THREE.BoxGeometry(0.1, legH, 0.1);
+  const legGeo = getCachedGeo(`tb_leg_${isBarCounter ? 'b' : 'd'}`, () => new THREE.BoxGeometry(0.055, legH, 0.055));
   const lxOff = topW * 0.5 - 0.16;
   const lzOff = topD * 0.5 - 0.14;
-  for (const [lx, lz] of [[-lxOff, -lzOff], [lxOff, -lzOff], [-lxOff, lzOff], [lxOff, lzOff]]) {
-    const leg = new THREE.Mesh(legGeo, pbr.darkTimberMat);
-    leg.position.set(lx, legH * 0.5, lz);
-    leg.castShadow = true;
-    root.add(leg);
+  const tbTmp = new THREE.Object3D();
+  const legInst = new THREE.InstancedMesh(legGeo, isBarCounter ? pbr.paintedWoodMat : pbr.brushedSteelMat, 4);
+  legInst.castShadow = true;
+  const legCoords: readonly [number, number][] = [
+    [-lxOff, -lzOff],
+    [lxOff, -lzOff],
+    [-lxOff, lzOff],
+    [lxOff, lzOff]
+  ];
+  for (let i = 0; i < 4; i++) {
+    tbTmp.position.set(legCoords[i]![0], legH * 0.5, legCoords[i]![1]);
+    tbTmp.rotation.set(0, 0, 0);
+    tbTmp.scale.set(1, 1, 1);
+    tbTmp.updateMatrix();
+    legInst.setMatrixAt(i, tbTmp.matrix);
   }
+  legInst.instanceMatrix.needsUpdate = true;
+  root.add(legInst);
   if (isBarCounter) {
-    const footRail = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, topW - 0.24, 8), pbr.brassMat);
+    const footRail = new THREE.Mesh(
+      getCachedGeo('tb_footrail', () => new THREE.CylinderGeometry(0.025, 0.025, topW - 0.24, 8)),
+      pbr.brassMat
+    );
     footRail.rotation.z = Math.PI / 2;
     footRail.position.set(0, 0.24, lzOff);
     root.add(footRail);
   }
 
-  // Khăn trải bàn dệt tre + tách trà sứ ấm + khay gia vị đời thực trên mỗi bàn ăn!
-  const runner = new THREE.Mesh(new THREE.PlaneGeometry(0.56, topD - 0.06), pbr.bambooRugMat);
-  runner.rotation.x = -Math.PI / 2;
-  runner.position.set(0.05, topY + 0.053, 0);
-  const teaCup = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.034, 0.075, 10), pbr.warmCeramicMat);
+  // Ly trà đá + khay gia vị đời thực trên mỗi bàn ăn!
+  const teaCup = new THREE.Mesh(
+    getCachedGeo('tb_teacup', () => new THREE.CylinderGeometry(0.042, 0.034, 0.075, 10)),
+    pbr.warmCeramicMat
+  );
   teaCup.position.set(0.36, topY + 0.09, 0.3);
-  root.add(runner, teaCup);
+  root.add(teaCup);
 
-  const caddy = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.04, 0.2), pbr.darkTimberMat);
+  const caddy = new THREE.Mesh(
+    getCachedGeo('tb_caddy', () => new THREE.BoxGeometry(0.32, 0.04, 0.2)),
+    pbr.darkTimberMat
+  );
   caddy.position.set(-0.68, topY + 0.07, -0.3);
   const chili = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.032, 0.036, 0.17, 8),
-    new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.32 })
+    getCachedGeo('tb_chili', () => new THREE.CylinderGeometry(0.032, 0.036, 0.17, 8)),
+    getCachedMat('tb_chili_m', { color: 0xdc2626, roughness: 0.32 })
   );
   chili.position.set(-0.75, topY + 0.17, -0.3);
   const soy = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.032, 0.036, 0.16, 8),
-    new THREE.MeshStandardMaterial({ color: 0x291a10, roughness: 0.25 })
+    getCachedGeo('tb_soy', () => new THREE.CylinderGeometry(0.032, 0.036, 0.16, 8)),
+    getCachedMat('tb_soy_m', { color: 0x291a10, roughness: 0.25 })
   );
   soy.position.set(-0.66, topY + 0.16, -0.3);
-  const chopCup = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.036, 0.14, 10), pbr.tableWoodMat);
+  const chopCup = new THREE.Mesh(
+    getCachedGeo('tb_chopcup', () => new THREE.CylinderGeometry(0.042, 0.036, 0.14, 10)),
+    pbr.brushedSteelMat
+  );
   chopCup.position.set(-0.56, topY + 0.15, -0.3);
-  chopCup.material = pbr.brushedSteelMat;
   chili.scale.y = 0.58 + (tableIndex % 3) * 0.16;
   chili.position.y = topY + 0.09 + 0.085 * chili.scale.y;
   root.add(caddy, chili, soy, chopCup);
@@ -841,55 +958,86 @@ export function createDiningTable3D(
     stick.updateMatrix();
     chopsticks.setMatrixAt(i, stick.matrix);
   }
+  chopsticks.instanceMatrix.needsUpdate = true;
   root.add(chopsticks);
 
   // Hũ nến thủy tinh phát lửa ấm nhấp nhô (có Bloom ấm áp)
   const candleJar = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.068, 0.062, 0.13, 12),
-    new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.18, transparent: true, opacity: 0.72 })
+    getCachedGeo('tb_candle_jar', () => new THREE.CylinderGeometry(0.068, 0.062, 0.13, 12)),
+    getCachedMat('tb_candle_m', { color: 0xfef3c7, roughness: 0.18, transparent: true, opacity: 0.72 })
   );
   candleJar.position.set(0.68, topY + 0.11, -0.3);
   const candleFlame = new THREE.Mesh(
-    new THREE.SphereGeometry(0.036, 8, 8),
+    getCachedGeo('tb_candle_flame', () => new THREE.SphereGeometry(0.036, 8, 8)),
     new THREE.MeshBasicMaterial({ color: new THREE.Color(2.1, 1.55, 0.65), toneMapped: false })
   );
   candleFlame.scale.set(0.8, 1.5, 0.8);
   candleFlame.position.set(0.68, topY + 0.19, -0.3);
   root.add(candleJar, candleFlame);
 
-  // Bóng tiếp xúc mềm dưới gầm bàn & ghế đẩu (luôn bám sàn gỗ kể cả khi tắt bóng đổ 3D!)
-  const tableShadow = new THREE.Mesh(new THREE.PlaneGeometry(topW + 0.5, topD + 0.54), pbr.contactShadowMat);
+  // Bóng tiếp xúc mềm dưới gầm bàn & ghế đẩu (tách độ cao y nhẹ chống Z-fighting)
+  const tableShadow = new THREE.Mesh(
+    getCachedGeo(`tb_sh_${isBarCounter ? 'b' : 'd'}`, () => new THREE.PlaneGeometry(topW + 0.5, topD + 0.54)),
+    pbr.contactShadowMat
+  );
   tableShadow.rotation.x = -Math.PI / 2;
-  tableShadow.position.y = 0.012;
+  tableShadow.position.y = 0.011;
   const stoolZ = isBarCounter ? 0.76 : 0.86;
-  const stoolShadow = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.7), pbr.contactShadowMat);
+  const stoolShadow = new THREE.Mesh(
+    getCachedGeo('tb_stsh', () => new THREE.PlaneGeometry(0.7, 0.7)),
+    pbr.contactShadowMat
+  );
   stoolShadow.rotation.x = -Math.PI / 2;
-  stoolShadow.position.set(0, 0.012, stoolZ);
+  stoolShadow.position.set(0, 0.013, stoolZ);
   root.add(tableShadow, stoolShadow);
 
-  // Ghế đẩu gỗ chính cho khách ngồi phía trước bàn + ghế đẩu phụ đặt phía mép ngoài tạo dáng bàn đôi ấm cúng!
+  // 2 Ghế đẩu gỗ (2 mặt ghế + 8 chân ghế gom vào 2 InstancedMesh — tiết kiệm 48 draw calls trên 6 bàn!)
   const seatTopY = isBarCounter ? 0.56 : 0.48;
-  const addStoolAt = (sx: number, sz: number): void => {
-    const stoolGroup = new THREE.Group();
-    stoolGroup.position.set(sx, 0, sz);
-    const stoolMat = isBarCounter ? pbr.darkTimberMat : getCachedMat('red_stool', { color: 0xae2820, roughness: 0.46 });
-    stoolGroup.rotation.y = Math.sin(tableIndex * 7 + sx) * 0.18;
-    const seatTop = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.25, 0.06, 14), stoolMat);
-    seatTop.position.y = seatTopY;
-    seatTop.castShadow = true;
-    stoolGroup.add(seatTop);
+  const stoolMat =
+    tableIndex % 2 === 0
+      ? getCachedMat('red_stool', { color: 0xc92f24, roughness: 0.42 })
+      : getCachedMat('blue_stool', { color: 0x2467a8, roughness: 0.42 });
+  const stoolPositions: readonly [number, number][] = [
+    [0, stoolZ],
+    [pos.x < 0 ? -1.16 : 1.16, 0.02]
+  ];
+  const seatInst = new THREE.InstancedMesh(
+    getCachedGeo('tb_stool_seat', () => new THREE.CylinderGeometry(0.27, 0.25, 0.06, 14)),
+    stoolMat,
+    2
+  );
+  seatInst.castShadow = true;
+  const sLegInst = new THREE.InstancedMesh(
+    getCachedGeo(`tb_stool_leg_${isBarCounter ? 'b' : 'd'}`, () => new THREE.CylinderGeometry(0.035, 0.025, seatTopY, 6)),
+    stoolMat,
+    8
+  );
+  let sLegIdx = 0;
+  for (let s = 0; s < 2; s++) {
+    const [sx, sz] = stoolPositions[s]!;
+    const sYaw = Math.sin(tableIndex * 7 + sx) * 0.18;
+    const cosY = Math.cos(sYaw);
+    const sinY = Math.sin(sYaw);
+    tbTmp.position.set(sx, seatTopY, sz);
+    tbTmp.rotation.set(0, sYaw, 0);
+    tbTmp.scale.set(1, 1, 1);
+    tbTmp.updateMatrix();
+    seatInst.setMatrixAt(s, tbTmp.matrix);
+
     for (let i = 0; i < 4; i++) {
       const a = (i * Math.PI) / 2 + Math.PI / 4;
-      const sLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.025, seatTopY, 6), stoolMat);
-      sLeg.position.set(Math.cos(a) * 0.17, seatTopY * 0.5, Math.sin(a) * 0.17);
-      sLeg.rotation.z = -Math.cos(a) * 0.08;
-      sLeg.rotation.x = Math.sin(a) * 0.08;
-      stoolGroup.add(sLeg);
+      const lx = Math.cos(a) * 0.17;
+      const lz = Math.sin(a) * 0.17;
+      tbTmp.position.set(sx + lx * cosY + lz * sinY, seatTopY * 0.5, sz - lx * sinY + lz * cosY);
+      tbTmp.rotation.set(Math.sin(a) * 0.08, sYaw, -Math.cos(a) * 0.08);
+      tbTmp.scale.set(1, 1, 1);
+      tbTmp.updateMatrix();
+      sLegInst.setMatrixAt(sLegIdx++, tbTmp.matrix);
     }
-    root.add(stoolGroup);
-  };
-  addStoolAt(0, stoolZ);
-  addStoolAt(pos.x < 0 ? -1.16 : 1.16, 0.02);
+  }
+  seatInst.instanceMatrix.needsUpdate = true;
+  sLegInst.instanceMatrix.needsUpdate = true;
+  root.add(seatInst, sLegInst);
 
   const dishAnchor = new THREE.Group();
   dishAnchor.position.set(-0.08, topY + 0.05, 0.06);
@@ -976,15 +1124,20 @@ export function createDecor3DMap(pbr: BistroPBRBundle): Record<string, THREE.Gro
   }
   map['noren_curtain'] = noren;
 
-  // 3. Nồi hầm đồng đỏ gò tay bên cạnh Trạm 1 mở rộng
+  // 3. Nồi hầm đồng đỏ gò tay đặt vững trên bệ gỗ tách riêng bên trái Trạm 1 (0 giao cắt counterTop)
   const kettle = new THREE.Group();
+  const kettleStand = new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.0, 0.72), pbr.darkTimberMat);
+  kettleStand.position.set(-7.08, 0.5, -3.65);
+  kettleStand.castShadow = true;
+  const kettleTop = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.06, 0.78), pbr.tableWoodMat);
+  kettleTop.position.set(-7.08, 1.01, -3.65);
   const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.34, 0.44, 16), pbr.copperMat);
-  pot.position.set(-6.5, 1.24, -3.5);
+  pot.position.set(-7.08, 1.25, -3.65);
   const lid = new THREE.Mesh(new THREE.SphereGeometry(0.29, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.45), pbr.copperMat);
-  lid.position.set(-6.5, 1.45, -3.5);
+  lid.position.set(-7.08, 1.46, -3.65);
   const knob = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), pbr.brassMat);
-  knob.position.set(-6.5, 1.63, -3.5);
-  kettle.add(pot, lid, knob);
+  knob.position.set(-7.08, 1.64, -3.65);
+  kettle.add(kettleStand, kettleTop, pot, lid, knob);
   map['broth_kettle'] = kettle;
 
   // 4. Chú mèo tam thể trên kệ gỗ bên trái quán mở rộng

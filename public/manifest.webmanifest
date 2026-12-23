@@ -1,13 +1,13 @@
 {
   "name": "Tiệm Ăn Đêm Hẻm Nhỏ",
   "short_name": "Tiệm Ăn Đêm",
-  "description": "Game bán quán ăn đêm 3D góc nhìn thứ nhất ấm cúng giữa hẻm mưa.",
+  "description": "Mở một quán ăn đêm trong hẻm: nấu vài món, nghe khách quen kể chuyện, viết nhật ký rồi đi ngủ.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#120d0a",
-  "theme_color": "#d97706",
+  "background_color": "#0a3b3e",
+  "theme_color": "#0a3b3e",
   "icons": [
     {
       "src": "./assets/icons/icon-192.png",
@@ -26,12 +26,7 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
-    },
-    {
-      "src": "./assets/environment/decor_lantern_silk.webp",
-      "sizes": "256x256",
-      "type": "image/webp",
-      "purpose": "any"
     }
-  ]
+  ],
+  "lang": "vi"
 }

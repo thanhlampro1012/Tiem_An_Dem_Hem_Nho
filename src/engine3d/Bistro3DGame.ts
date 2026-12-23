@@ -1,4 +1,8 @@
+import { hasKeepsake, KEEPSAKES } from '../data/Conversations.ts';
 import { happyLine } from '../data/Regulars.ts';
+import { dishExtras, dishShortName } from '../data/DishNames.ts';
+import { getShortGuestName } from '../data/Diary.ts';
+import { localizeCustomer, localizeStationName } from '../data/I18n.ts';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
@@ -18,7 +22,7 @@ import {
   getUnlockedStations,
   scoreSingleDish
 } from '../state/GameCore.ts';
-import { bestSlot, extractDishSpecialNote, finishRecipe, recipeColor } from '../state/KitchenRecipes.ts';
+import { bestSlot, finishRecipe, recipeColor } from '../state/KitchenRecipes.ts';
 import type { CustomerOrder, RequestedDish, SaveDataV1, StationId } from '../types/game.ts';
 import { createAlleyWorld3D } from './AlleyWorld3D.ts';
 import {
@@ -28,6 +32,7 @@ import {
   STATION_POSITIONS,
   TABLE_POSITIONS,
   TRASH_POS,
+  buildSafeFloorWaypoints,
   clearGroup,
   disposeObject3D,
   panFromX,
@@ -39,11 +44,11 @@ import {
   type Bistro3DCallbacks,
   type FlyingDishFx,
   type HeldDishItem,
-  type QuickStationChoice,
+  type StationHudStatus,
   type StationRuntimeState,
   type TableRuntimeState
 } from './Bistro3DTypes.ts';
-import { createBusserHelper3D, createChef3D } from './Characters3D.ts';
+import { createBusserHelper3D, createChef3D, disposeCharacterCaches } from './Characters3D.ts';
 import type { BusserHelper3DRig, Chef3DRig } from './Characters3D.ts';
 import {
   completeTableCleanup3D,
@@ -65,12 +70,15 @@ import {
   createDecor3DMap,
   createDiningTable3D,
   createDish3D,
-  createTrashBin3D
+  createTrashBin3D,
+  disposeDishCaches
 } from './KitchenAndProps3D.ts';
+import { createKeepsakeShelf3D, type KeepsakeShelf3D } from './Keepsakes3D.ts';
 import { createBistroPBRBundle, createNightAlleyEnvMap } from './ProceduralPBR.ts';
 import type { BistroPBRBundle } from './ProceduralPBR.ts';
 import {
   buildCounterPrepState3D,
+  resetPrepToolVisuals3D,
   triggerCounterStep3D,
   updateStations3D,
   type StationSystemContext
@@ -78,15 +86,21 @@ import {
 import { WorldOverlay3D } from './WorldOverlay3D.ts';
 
 export type {
+  TalkStartEvent,
   ActionPromptState,
   Bistro3DCallbacks,
   CounterPrepState,
   HeldDishItem,
   OrderTicketItemSummary,
   OrderTicketSummary,
-  QuickStationChoice,
+  StationHudStatus,
   TableOutcomeEvent
 } from './Bistro3DTypes.ts';
+
+/** Khách chờ tối đa chừng này giây để được hỏi chuyện, rồi tự về. */
+const TALK_WAIT_SEC = 22;
+
+const GRILL_LIGHT_POS = new THREE.Vector3(-1.75, 1.85, -3.4);
 
 export class Bistro3DGame {
   private container: HTMLElement;
@@ -98,8 +112,10 @@ export class Bistro3DGame {
   private pbr: BistroPBRBundle;
   private envRenderTarget: THREE.WebGLRenderTarget;
   private renderer: THREE.WebGLRenderer;
-  private composer: EffectComposer;
-  private bloomPass: UnrealBloomPass;
+  private composer: EffectComposer | null = null;
+  private bloomPass: UnrealBloomPass | null = null;
+  private outputPass: OutputPass | null = null;
+  private popupTimers = new Set<number>();
   private usePostFx = true;
   private contextLost = false;
 
@@ -123,6 +139,7 @@ export class Bistro3DGame {
   private leftWallGroup: THREE.Group;
   private rightWallGroup: THREE.Group;
   private decorMap: Record<string, THREE.Group> = {};
+  private keepsakeShelf: KeepsakeShelf3D;
   private envFx: EnvironmentFx3D;
   private fpRig: FirstPersonRig3D;
   private overlayHud: WorldOverlay3D;
@@ -133,6 +150,12 @@ export class Bistro3DGame {
   private chefPos = new THREE.Vector3(0, 0, -0.8);
   private chefYaw = 0;
   private heldDishes: HeldDishItem[] = [];
+  private talkTable: TableRuntimeState | null = null;
+  private talkBlendHold = 0;
+  private readonly talkHead = new THREE.Vector3();
+  private readonly talkCam = new THREE.Vector3();
+  private readonly talkLook = new THREE.Vector3();
+  private readonly talkLookNow = new THREE.Vector3();
   private walkTarget: THREE.Vector3 | null = null;
   private walkWaypoints: THREE.Vector3[] = [];
   private pendingAutoInteract:
@@ -149,6 +172,7 @@ export class Bistro3DGame {
   private ambientSteamClock = 0;
 
   private activeCounterStation: StationId | null = null;
+  private dismissedFpsCounterStation: StationId | null = null;
   private counterBlend = 0;
   private dashTimer = 0;
   private dashCooldown = 0;
@@ -164,11 +188,12 @@ export class Bistro3DGame {
   private flyingDishes: FlyingDishFx[] = [];
   private lastPromptSig = '';
   private lastCounterSig = '';
-  private lastQuickChoicesSig = '';
+  private lastStationStatusSig = '';
   private nearbyTarget:
     | { kind: 'station'; st: StationRuntimeState; label: string; ready: boolean }
     | { kind: 'serve'; tb: TableRuntimeState; label: string; ready: boolean }
     | { kind: 'clean'; tb: TableRuntimeState; label: string; ready: boolean }
+    | { kind: 'talk'; tb: TableRuntimeState; label: string; ready: boolean }
     | { kind: 'trash'; label: string; ready: boolean }
     | { kind: 'cat'; label: string; ready: boolean }
     | null = null;
@@ -191,6 +216,7 @@ export class Bistro3DGame {
   private overlayDueMs = 0;
   private viewWidth = 1;
   private viewHeight = 1;
+  private baseCameraFov = 42;
   private bonuses = computeUpgradeBonuses([]);
   private unlockedCount = 1;
   private readonly nextFrame = (now: number) => this.loop(now);
@@ -278,7 +304,7 @@ export class Bistro3DGame {
     this.hoodLight = new THREE.PointLight(0xffd796, 4.9, 18, 1.45);
     this.hoodLight.position.set(0, 2.75, -3.1);
     this.grillLight = new THREE.PointLight(0xf97316, 3.1, 9, 1.5);
-    this.grillLight.position.set(-1.75, 1.85, -3.4);
+    this.grillLight.position.copy(GRILL_LIGHT_POS);
     this.lanternLightL = new THREE.PointLight(0xf59e0b, 4.2, 14, 1.45);
     this.lanternLightL.position.set(-7.6, 2.6, 5.8);
     this.lanternLightR = new THREE.PointLight(0xf59e0b, 4.2, 14, 1.45);
@@ -299,12 +325,10 @@ export class Bistro3DGame {
       this.passingHeadlight
     );
 
-    // 4. Hậu kỳ Selective HDR Bloom
-    this.composer = new EffectComposer(this.renderer);
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(initW, initH), 0.36, 0.54, 1.05);
-    this.composer.addPass(this.bloomPass);
-    this.composer.addPass(new OutputPass());
+    // 4. Hậu kỳ Selective HDR Bloom (khởi tạo lười để không tốn 13 RenderTarget VRAM ở Máy Yếu)
+    if (save.perfPreset !== 'low') {
+      this.ensurePostFxComposer(initW, initH);
+    }
 
     // 5. Dựng không gian hẻm đêm & quán ăn PBR
     const world = createAlleyWorld3D(this.pbr);
@@ -316,6 +340,8 @@ export class Bistro3DGame {
 
     this.scene.add(createTrashBin3D(TRASH_POS, this.pbr));
 
+    this.keepsakeShelf = createKeepsakeShelf3D(KEEPSAKES.map((k) => k.customerId), this.pbr);
+    this.rightWallGroup.add(this.keepsakeShelf.root);
     this.decorMap = createDecor3DMap(this.pbr);
     for (const grp of Object.values(this.decorMap)) {
       this.scene.add(grp);
@@ -328,9 +354,11 @@ export class Bistro3DGame {
       {
         ambientLight: this.ambientLight,
         keyLight: this.keyLight,
+        hoodLight: this.hoodLight,
         grillLight: this.grillLight,
         lanternLightL: this.lanternLightL,
         lanternLightR: this.lanternLightR,
+        alleyNeonLightL: this.alleyNeonLightL,
         alleyNeonLightR: this.alleyNeonLightR,
         passingHeadlight: this.passingHeadlight
       },
@@ -345,12 +373,16 @@ export class Bistro3DGame {
       const rig = createCookingStation3D(cfg.id, cfg.pos, this.pbr);
       this.scene.add(rig.root);
       const labelEl = this.createWorldLabel('world-station-label');
-      labelEl.addEventListener('pointerdown', (evt) => {
-        evt.stopPropagation();
-        if (this.callbacks.isPaused()) return;
-        this.callbacks.onFirstInteract();
-        this.commandWalkToStation(cfg.id);
-      });
+      labelEl.addEventListener(
+        'pointerdown',
+        (evt) => {
+          evt.stopPropagation();
+          if (this.callbacks.isPaused()) return;
+          this.callbacks.onFirstInteract();
+          this.commandWalkToStation(cfg.id);
+        },
+        { signal: this.abortController.signal }
+      );
       this.stations.push({
         id: cfg.id,
         rig,
@@ -384,12 +416,16 @@ export class Bistro3DGame {
       const rig = createDiningTable3D(idx, tPos, this.pbr, idx < 2);
       this.scene.add(rig.root);
       const bubbleEl = this.createWorldLabel('world-order-bubble hidden');
-      bubbleEl.addEventListener('pointerdown', (evt) => {
-        evt.stopPropagation();
-        if (this.callbacks.isPaused()) return;
-        this.callbacks.onFirstInteract();
-        this.commandWalkToTable(idx);
-      });
+      bubbleEl.addEventListener(
+        'pointerdown',
+        (evt) => {
+          evt.stopPropagation();
+          if (this.callbacks.isPaused()) return;
+          this.callbacks.onFirstInteract();
+          this.commandWalkToTable(idx);
+        },
+        { signal: this.abortController.signal }
+      );
       this.tables.push({
         index: idx,
         rig,
@@ -402,6 +438,8 @@ export class Bistro3DGame {
         customerPos: new THREE.Vector3(0, -0.06, 11.4),
         waypoints: [],
         eatTimer: 0,
+        talkState: 'none',
+        talkIndex: -1,
         pendingOutcome: null,
         cleanProgress: 0,
         waveTimer: 0,
@@ -468,6 +506,7 @@ export class Bistro3DGame {
     this.custCtx = {
       scene: this.scene,
       tables: this.tables,
+      stations: this.stations,
       chefPos: this.chefPos,
       helperRig: this.helperRig,
       pbr: this.pbr,
@@ -503,6 +542,9 @@ export class Bistro3DGame {
       getCameraShake: () => this.cameraShake,
       getTraySwayZ: () => this.traySwayZ,
       getNearbyStationId: () => (this.nearbyTarget?.kind === 'station' ? this.nearbyTarget.st.id : null),
+      getActiveCounterStation: () => this.activeCounterStation,
+      getCounterBlend: () => this.counterBlend,
+      getBaseFov: () => this.baseCameraFov,
       getCatLivePos: () => this.envFx.catLivePos,
       handleResize: () => this.handleResize(),
       clearWalkIntent: () => {
@@ -530,13 +572,51 @@ export class Bistro3DGame {
     requestAnimationFrame(this.nextFrame);
   }
 
+  private ensurePostFxComposer(w: number, h: number): void {
+    if (this.composer) return;
+    const composer = new EffectComposer(this.renderer);
+    composer.addPass(new RenderPass(this.scene, this.camera));
+    const bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.36, 0.54, 1.05);
+    const outputPass = new OutputPass();
+    composer.addPass(bloomPass);
+    composer.addPass(outputPass);
+    this.composer = composer;
+    this.bloomPass = bloomPass;
+    this.outputPass = outputPass;
+  }
+
+  private disposePostFxComposer(): void {
+    this.bloomPass?.dispose();
+    this.outputPass?.dispose();
+    this.composer?.dispose();
+    this.bloomPass = null;
+    this.outputPass = null;
+    this.composer = null;
+  }
+
   private handleContextLost(): void {
     this.contextLost = true;
-    this.callbacks.onToast('Đang tạm dừng để khôi phục đồ họa 3D...');
+    this.camState.keysPressed.clear();
+    this.camState.joyVecX = 0;
+    this.camState.joyVecZ = 0;
+    this.camState.leftDragActive = false;
+    this.camState.leftDragMoved = false;
+    this.camState.touchDragMoved = false;
+    this.camState.isOrbitDragging = false;
+    this.camState.activeTouches.clear();
+    if (this.camState.isPointerLocked && typeof document !== 'undefined') {
+      document.exitPointerLock?.();
+    }
+    this.callbacks.onToast(
+      this.callbacks.getSave().language === 'en'
+        ? 'Paused briefly to recover 3D graphics…'
+        : 'Hình bị đứng. Đang mở lại, chờ chút nha.'
+    );
   }
 
   private handleContextRestored(): void {
     this.contextLost = false;
+    const wasDowngraded = this.adaptiveDowngraded;
     this.envRenderTarget.dispose();
     this.envRenderTarget = createNightAlleyEnvMap(this.renderer);
     this.scene.environment = this.envRenderTarget.texture;
@@ -550,12 +630,25 @@ export class Bistro3DGame {
       }
     });
     this.applyPerformanceSettings(this.callbacks.getSave());
-    this.callbacks.onToast('Đã khôi phục đồ họa 3D.');
+    if (wasDowngraded) {
+      this.adaptiveDowngraded = true;
+      this.usePostFx = false;
+      const capDpr = Math.min(window.devicePixelRatio || 1, 1.0);
+      this.renderer.setPixelRatio(capDpr);
+      this.composer?.setPixelRatio(capDpr);
+    }
+    this.callbacks.onToast(
+      this.callbacks.getSave().language === 'en'
+        ? '3D graphics restored.'
+        : 'Hình chạy lại rồi.'
+    );
   }
 
   private createWorldLabel(className: string): HTMLElement {
     const el = document.createElement('div');
     el.className = className;
+    el.style.left = '0px';
+    el.style.top = '0px';
     this.overlayLayer.appendChild(el);
     return el;
   }
@@ -573,6 +666,7 @@ export class Bistro3DGame {
   }
 
   public resetCameraAngle(): void {
+    this.exitCounterMode();
     this.camState.cameraZoom = 0.92;
     this.camState.cameraYawOffset = 0;
     this.camState.targetCameraYaw = 0;
@@ -593,6 +687,7 @@ export class Bistro3DGame {
   }
 
   public setFirstPersonMode(active: boolean): void {
+    if (this.activeCounterStation) this.exitCounterMode();
     this.camState.firstPersonMode = active;
     if (!active && this.camState.isPointerLocked && typeof document !== 'undefined') {
       document.exitPointerLock?.();
@@ -628,7 +723,7 @@ export class Bistro3DGame {
 
   public captureSnapshotDataUrl(): string | null {
     try {
-      if (this.usePostFx) {
+      if (this.usePostFx && this.composer) {
         this.composer.render();
       } else {
         this.renderer.render(this.scene, this.camera);
@@ -640,21 +735,7 @@ export class Bistro3DGame {
   }
 
   private formatShortOrderItem(item: CustomerOrder['items'][number]): string {
-    if (item.station === 'noodle') {
-      const baseTag = item.base === 'pho' ? 'Phở' : item.base === 'ramen' ? 'Ramen' : 'Miến';
-      const brothTag = item.broth === 'spicy_red' ? 'Cay' : item.broth === 'miso_cream' ? 'Miso' : 'Xương';
-      return `${baseTag} ${brothTag}`;
-    }
-    if (item.station === 'grill') {
-      return item.base === 'beef_mushroom' ? 'Bò Nấm' : item.base === 'garlic_bread' ? 'Bánh Mì' : 'Xiên Than';
-    }
-    if (item.station === 'fryer') {
-      return item.base === 'golden_gyoza' ? 'Há Cảo' : item.base === 'potato_wedges' ? 'Khoai Múi' : 'Gà Giòn';
-    }
-    if (item.liquid === 'berry_mint_soda') return 'Soda';
-    if (item.liquid === 'brown_sugar_milk') return 'Trà Sữa';
-    if (item.liquid === 'kumquat_honey') return 'Trà Tắc';
-    return 'Trà Đào';
+    return dishShortName(item, this.callbacks.getSave().language);
   }
 
   public recipeChoices(): RequestedDish[] {
@@ -674,15 +755,49 @@ export class Bistro3DGame {
     this.chosenRecipe = null;
   }
 
-  public startQuickChoice(stationId: StationId, recipe: RequestedDish): void {
-    const st = this.stations.find((s) => s.id === stationId);
-    if (!st || !st.unlocked || st.cooking) return;
-    this.chosenRecipe = recipe;
-    if (!this.camState.firstPersonMode && this.activeCounterStation !== stationId) {
-      this.openCounterMode(st);
+  private findServeTarget(): TableRuntimeState | null {
+    return (
+      this.tables.find(
+        (t) =>
+          t.phase === 'seated' &&
+          t.order?.items.some((it, i) => !t.fulfilledSlots[i] && this.heldDishes.some((h) => this.isSafeMatchForSlot(h, it)))
+      ) ?? null
+    );
+  }
+
+  /** Bếp này còn phiếu nào chưa nấu không (trừ những món đã cầm sẵn trên tay). */
+  private hasUncookedOrder(id: StationId): boolean {
+    const held = [...this.heldDishes];
+    for (const recipe of this.waitingRecipes(id)) {
+      const at = held.findIndex((h) => this.isSafeMatchForSlot(h, recipe));
+      if (at < 0) return true;
+      held.splice(at, 1);
     }
-    this.triggerCounterStepForStation(st, 'primary');
-    this.chosenRecipe = null;
+    return false;
+  }
+
+  /** Việc nên làm trước khi không đứng gần gì: mang món đang cầm, dọn bàn, nghe chuyện, rồi tới phiếu sắp hết giờ nhất. */
+  private findNextTask(): TableRuntimeState | null {
+    const serve = this.findServeTarget();
+    if (serve) return serve;
+    const dirty = this.tables.find((t) => t.phase === 'needs_clean');
+    if (dirty) return dirty;
+    const talker = this.tables.find((t) => t.phase === 'eating' && t.talkState === 'wants');
+    if (talker) return talker;
+    let best: TableRuntimeState | null = null;
+    for (const t of this.tables) {
+      if (t.phase !== 'seated' || !t.order) continue;
+      if (!best || t.order.remainingPatienceSec < best.order!.remainingPatienceSec) best = t;
+    }
+    return best;
+  }
+
+  private describeTask(tb: TableRuntimeState, isEn: boolean): string {
+    const who = tb.order ? getShortGuestName(tb.order.customerId, isEn ? 'en' : 'vi') : '';
+    if (tb.phase === 'needs_clean') return isEn ? 'Go clear the table' : 'Ra dọn bàn';
+    if (tb.phase === 'eating') return isEn ? `Go sit with ${who}` : `Ra ngồi với ${who}`;
+    if (this.findServeTarget() === tb) return isEn ? `Take it to ${who}` : `Mang ra cho ${who}`;
+    return isEn ? `Make ${who}’s order` : `Làm món cho ${who}`;
   }
 
   private waitingRecipes(id: StationId): RequestedDish[] {
@@ -702,8 +817,10 @@ export class Bistro3DGame {
     const waiting = this.waitingRecipes(stationId);
     const reserved = waiting.map(() => false);
     for (const held of this.heldDishes) {
-      const slot = bestSlot(held.prepared, waiting, reserved);
-      if (slot >= 0 && scoreSingleDish(held.prepared, waiting[slot]!) >= 65) reserved[slot] = true;
+      const slot = bestSlot(held.prepared, waiting, reserved, this.bonuses.goldenZoneBonus);
+      if (slot >= 0 && scoreSingleDish(held.prepared, waiting[slot]!, this.bonuses.goldenZoneBonus) >= 65) {
+        reserved[slot] = true;
+      }
     }
     const recipe =
       this.chosenRecipe ??
@@ -723,7 +840,7 @@ export class Bistro3DGame {
       } else if (tb.phase === 'seated' && tb.order) {
         for (const held of this.heldDishes) {
           if (held.isBurnt) continue;
-          const slot = bestSlot(held.prepared, tb.order.items, tb.fulfilledSlots);
+          const slot = bestSlot(held.prepared, tb.order.items, tb.fulfilledSlots, this.bonuses.goldenZoneBonus);
           if (slot < 0) continue;
           const rank = scoreSingleDish(held.prepared, tb.order.items[slot]!, this.bonuses.goldenZoneBonus);
           if (rank >= 65 && rank > highest) {
@@ -745,7 +862,6 @@ export class Bistro3DGame {
     const prevShadows = this.renderer.shadowMap.enabled;
     const dpr = Math.min(window.devicePixelRatio || 1, save.dprCap);
     this.renderer.setPixelRatio(dpr);
-    this.composer.setPixelRatio(dpr);
 
     this.renderer.shadowMap.enabled = save.shadows3d;
     this.keyLight.castShadow = save.shadows3d;
@@ -765,17 +881,22 @@ export class Bistro3DGame {
     }
 
     this.usePostFx = save.perfPreset !== 'low';
-    this.bloomPass.strength = save.perfPreset === 'high' ? 0.36 : 0.24;
+    if (this.usePostFx) {
+      this.ensurePostFxComposer(this.viewWidth || window.innerWidth, this.viewHeight || window.innerHeight);
+      if (this.composer) this.composer.setPixelRatio(dpr);
+      if (this.bloomPass) this.bloomPass.strength = save.perfPreset === 'high' ? 0.36 : 0.24;
+    } else {
+      this.disposePostFxComposer();
+    }
     this.pbr.applyQualityTier(save.perfPreset === 'low');
     this.adaptiveDowngraded = false;
     this.lowFpsStreakSec = 0;
-    if (save.perfPreset === 'low') {
-      this.alleyNeonLightL.intensity = 0;
-      this.alleyNeonLightR.intensity = 0;
-    } else {
-      this.alleyNeonLightL.intensity = 4.0;
-      this.alleyNeonLightR.intensity = 3.6;
-    }
+    const isLow = save.perfPreset === 'low';
+    this.alleyNeonLightL.visible = !isLow;
+    this.alleyNeonLightR.visible = !isLow;
+    this.passingHeadlight.visible = !isLow && save.weatherFx;
+    this.alleyNeonLightL.intensity = isLow ? 0 : 4.0;
+    this.alleyNeonLightR.intensity = isLow ? 0 : 3.6;
     this.audio.setRadioChannel(save.radioChannel);
     this.envFx.applyPerformanceSettings(save);
     this.handleResize();
@@ -792,21 +913,34 @@ export class Bistro3DGame {
     for (const [id, grp] of Object.entries(this.decorMap)) {
       grp.visible = owned.has(id);
     }
+    let anyKeepsake = false;
+    for (const [id, item] of Object.entries(this.keepsakeShelf.items)) {
+      item.visible = hasKeepsake(save.talkLog, id);
+      anyKeepsake = anyKeepsake || item.visible;
+    }
+    this.keepsakeShelf.root.visible = anyKeepsake;
     for (const st of this.stations) {
       st.unlocked = unlocked.has(st.id);
       st.rig.lockOverlay.visible = !st.unlocked;
     }
-    const helperActive = save.level >= 6 || save.ownedUpgrades.length >= 3 || save.sandboxUnlockAll;
+    const helperActive = save.level >= 6 || save.ownedUpgrades.length >= 3;
     const wasVisible = this.helperRig.root.visible;
     this.helperRig.root.visible = helperActive;
     if (helperActive && !wasVisible && this.helperUnlockedAnnounced) {
-      this.callbacks.onToast('Bé Phụ Bếp 3D đã gia nhập quán — tự động gom xu và lau bàn phụ bạn.');
+      this.callbacks.onToast(
+        save.language === 'en'
+          ? 'A kid from the lane now helps clear the tables.'
+          : 'Có đứa nhỏ trong hẻm qua phụ dọn bàn rồi.'
+      );
     }
     this.helperUnlockedAnnounced = true;
+    this.lastStationStatusSig = '';
+    this.emitStationStatuses(save);
     this.callbacks.onHeldChanged(this.heldDishes, this.getMaxCarry());
   }
 
   public resetForNewShift(): void {
+    this.talkTable = null;
     this.heldDishes = [];
     this.rebuildHeldMeshes();
     this.exitCounterMode();
@@ -827,8 +961,17 @@ export class Bistro3DGame {
     this.helperRig.root.position.copy(this.custState.helperPos);
     this.custState.helperYaw = -0.35;
     this.helperRig.root.rotation.y = this.custState.helperYaw;
+    this.custState.helperWaypoints = [];
+    this.custState.helperTargetKey = '';
     this.custState.spawnedThisShift = 0;
     this.custState.spawnCooldownSec = 0;
+    this.custState.ambientReactionCooldown = 16;
+    this.custState.lastSpawnedCustomerId = '';
+    this.pendingAutoCookRecipe = null;
+    this.chosenRecipe = null;
+    this.nearbyTarget = null;
+    this.lastPromptSig = '';
+    this.catPetCooldown = 0;
 
     for (const fx of this.flyingDishes) {
       this.scene.remove(fx.mesh);
@@ -852,11 +995,12 @@ export class Bistro3DGame {
       st.sideBHeat = 0;
       st.fuel = 100;
       st.refillAnimT = 0;
+      st.pourBonusClaimed = false;
+      st.searedStage = 0;
       st.lastHtmlSig = '';
-      if (st.rig.pourStreamMesh) st.rig.pourStreamMesh.visible = false;
+      resetPrepToolVisuals3D(st);
+      st.rig.activeFoodAnchor.rotation.set(0, 0, 0);
       if (st.rig.oilFoamMesh) st.rig.oilFoamMesh.visible = false;
-      if (st.rig.tongsRig && st.id === 'noodle') st.rig.tongsRig.visible = false;
-      if (st.rig.iceScoopRig) st.rig.iceScoopRig.visible = false;
       clearGroup(st.rig.activeFoodAnchor);
     }
     this.catPatienceBuffCooldown = 0;
@@ -867,6 +1011,9 @@ export class Bistro3DGame {
         disposeObject3D(tb.customerRig.root);
         tb.customerRig = null;
       }
+      tb.companion = undefined;
+      tb.reminded = false;
+      tb.talkState = 'none';
       clearGroup(tb.rig.dishAnchor);
       clearGroup(tb.rig.coinAnchor);
       clearGroup(tb.rig.dirtyAnchor);
@@ -878,6 +1025,7 @@ export class Bistro3DGame {
       tb.pendingOutcome = null;
       tb.cleanProgress = 0;
       tb.waveTimer = 0;
+      tb.umbrellaShakeT = 0;
       tb.mood = 'neutral';
       tb.lastHtmlSig = '';
       if (tb.bubbleEl) tb.bubbleEl.classList.add('hidden');
@@ -889,8 +1037,6 @@ export class Bistro3DGame {
     }
     this.custState.leavingGuests = [];
     this.overlayHud.resetSignature();
-    this.lastQuickChoicesSig = '';
-    this.callbacks.onQuickChoicesChanged?.(null, []);
     this.callbacks.onOrderTicketsChanged?.([]);
     this.syncUpgradesAndUnlocks();
   }
@@ -900,7 +1046,11 @@ export class Bistro3DGame {
     this.heldDishes.pop();
     this.rebuildHeldMeshes();
     this.audio.playTapPlop(230);
-    this.callbacks.onToast('Đã bỏ 1 món khỏi khay trên tay.');
+    this.callbacks.onToast(
+      this.callbacks.getSave().language === 'en'
+        ? 'Threw one dish away.'
+        : 'Bỏ một món rồi.'
+    );
   }
 
   public handleResize(): void {
@@ -912,21 +1062,23 @@ export class Bistro3DGame {
     const aspect = w / Math.max(1, h);
     const isPortrait = h > w * 1.15;
     const isUltrawide = aspect > 2.05;
-    this.camera.fov = this.camState.firstPersonMode
+    this.baseCameraFov = this.camState.firstPersonMode
       ? isPortrait
         ? 74
         : isUltrawide
           ? 58
           : 64
       : isPortrait
-        ? 52
+        ? 60
         : isUltrawide
           ? 38
           : 42;
+    this.camera.fov = this.baseCameraFov;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
-    this.composer.setSize(w, h);
-    this.bloomPass.resolution.set(w, h);
+    if (this.usePostFx && this.composer) {
+      this.composer.setSize(w, h);
+    }
   }
 
   private facePointInFirstPerson(tx: number, tz: number): void {
@@ -934,7 +1086,11 @@ export class Bistro3DGame {
     const dx = tx - this.chefPos.x;
     const dz = tz - this.chefPos.z;
     if (Math.hypot(dx, dz) <= 0.05) return;
-    this.camState.targetFpYaw = Math.atan2(-dx, -dz);
+    const desired = Math.atan2(-dx, -dz);
+    let diff = desired - this.camState.fpYaw;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    this.camState.targetFpYaw = this.camState.fpYaw + diff;
     this.camState.targetFpPitch = -0.16;
   }
 
@@ -947,6 +1103,7 @@ export class Bistro3DGame {
   }
 
   public handleOrderTicketClick(tableIndex: number): void {
+    if (this.talkTable) return;
     const tb = this.tables[tableIndex];
     if (!tb) return;
     if (tb.phase === 'needs_clean') {
@@ -981,12 +1138,19 @@ export class Bistro3DGame {
   }
 
   public commandWalkToStation(stationId: StationId): void {
+    if (this.talkTable) return;
     const st = this.stations.find((s) => s.id === stationId);
     if (!st) return;
     if (!st.unlocked) {
       const meta = STATIONS_META.find((m) => m.id === stationId);
       if (meta) {
-        this.callbacks.onToast(`Cần đạt Cấp ${meta.unlockLevel} (hoặc bật Thử 4 Trạm) để mở ${meta.name}.`);
+        const isEn = this.callbacks.getSave().language === 'en';
+        const stLocal = localizeStationName(stationId, meta.name, this.callbacks.getSave().language);
+        this.callbacks.onToast(
+          isEn
+            ? `${stLocal} opens at skill ${meta.unlockLevel}.`
+            : `Tay nghề bậc ${meta.unlockLevel} mới dùng được ${meta.name.toLowerCase()}.`
+        );
       }
       this.pendingAutoCookRecipe = null;
       return;
@@ -1005,6 +1169,7 @@ export class Bistro3DGame {
   }
 
   public commandWalkToTable(tableIndex: number): void {
+    if (this.talkTable) return;
     const tb = this.tables[tableIndex];
     if (!tb) return;
     this.pendingAutoCookRecipe = null;
@@ -1022,14 +1187,19 @@ export class Bistro3DGame {
   }
 
   public exitCounterMode(): void {
-    if (!this.activeCounterStation) return;
+    if (!this.activeCounterStation) {
+      if (this.camState.firstPersonMode && this.nearbyTarget?.kind === 'station') {
+        this.dismissedFpsCounterStation = this.nearbyTarget.st.id;
+      }
+      if (this.lastCounterSig !== '') {
+        this.lastCounterSig = '';
+        this.callbacks.onCounterPrepChanged?.(null);
+      }
+      return;
+    }
     const prev = this.stations.find((s) => s.id === this.activeCounterStation);
     if (prev) {
-      if (prev.rig.pourStreamMesh) prev.rig.pourStreamMesh.visible = false;
-      if (prev.rig.tongsRig && prev.id === 'noodle') prev.rig.tongsRig.visible = false;
-      if (prev.rig.iceScoopRig) prev.rig.iceScoopRig.visible = false;
-      prev.scoopKind = 'none';
-      prev.scoopT = 0;
+      resetPrepToolVisuals3D(prev);
     }
     this.activeCounterStation = null;
     this.chef.root.visible = !this.camState.firstPersonMode;
@@ -1038,7 +1208,7 @@ export class Bistro3DGame {
   }
 
   public triggerDash(): void {
-    if (this.callbacks.isPaused() || this.activeCounterStation) return;
+    if (this.callbacks.isPaused() || this.activeCounterStation || this.talkTable) return;
     if (this.dashCooldown > 0 || this.dashTimer > 0) return;
 
     let dx = 0;
@@ -1105,17 +1275,21 @@ export class Bistro3DGame {
   }
 
   public triggerPrimaryAction(): void {
-    if (this.callbacks.isPaused()) return;
+    if (this.callbacks.isPaused() || this.talkTable) return;
     this.callbacks.onFirstInteract();
     if (this.activeCounterStation) {
       this.triggerCounterStep('primary');
       return;
     }
     const near = this.nearbyTarget;
-    if (!near) return;
+    if (!near) {
+      const next = this.camState.firstPersonMode ? null : this.findNextTask();
+      if (next) this.handleOrderTicketClick(next.index);
+      return;
+    }
     if (near.kind === 'station') {
       this.interactWithStation(near.st);
-    } else if (near.kind === 'serve' || near.kind === 'clean') {
+    } else if (near.kind === 'serve' || near.kind === 'clean' || near.kind === 'talk') {
       this.interactWithTable(near.tb);
     } else if (near.kind === 'trash') {
       const burntIdx = this.heldDishes.findIndex((d) => d.isBurnt);
@@ -1123,7 +1297,11 @@ export class Bistro3DGame {
         this.heldDishes.splice(burntIdx, 1);
         this.rebuildHeldMeshes();
         this.audio.playTapPlop(210, panFromX(TRASH_POS.x));
-        this.spawnFloatingPopupAt(TRASH_POS, 'Đã bỏ món cháy', '#fca5a5');
+        this.spawnFloatingPopupAt(
+          TRASH_POS,
+          this.callbacks.getSave().language === 'en' ? 'Thrown away' : 'Bỏ rồi',
+          '#fca5a5'
+        );
       }
     } else if (near.kind === 'cat') {
       this.petCalicoCat();
@@ -1135,17 +1313,23 @@ export class Bistro3DGame {
   }
 
   private deliverOrCarryFinishedDish(st: StationRuntimeState, dish: HeldDishItem): void {
+    // Kiểm tra khoảng cách < 5.5 NGAY TRONG .find() để không bỏ sót bàn Bar gần khi bàn Bar xa hơn cũng gọi trùng món
     const barTb = !dish.isBurnt
       ? this.tables.slice(0, 2).find(
           (tb) =>
             tb.phase === 'seated' &&
-            tb.order?.items.some((item, i) => !tb.fulfilledSlots[i] && scoreSingleDish(dish.prepared, item) === 100)
+            Math.abs(tb.pos.x - st.pos.x) < 5.5 &&
+            tb.order?.items.some(
+              (item, i) => !tb.fulfilledSlots[i] && scoreSingleDish(dish.prepared, item, this.bonuses.goldenZoneBonus) === 100
+            )
         )
       : null;
-    if (barTb && Math.abs(barTb.pos.x - st.pos.x) < 5.5) {
+    if (barTb) {
       const startWorld = new THREE.Vector3(st.pos.x, 1.38, st.pos.z + 0.35);
-      this.spawnFlyingDish(dish, startWorld, new THREE.Vector3(barTb.pos.x, 1.05, barTb.pos.z), 0.32, 0.36);
-      this.applyDishToTable(barTb, dish);
+      const placedMesh = this.applyDishToTable(barTb, dish, true);
+      this.spawnFlyingDish(dish, startWorld, new THREE.Vector3(barTb.pos.x, 1.05, barTb.pos.z), 0.32, 0.36, () => {
+        if (placedMesh) placedMesh.visible = true;
+      });
       return;
     }
 
@@ -1153,17 +1337,22 @@ export class Bistro3DGame {
       this.heldDishes.push(dish);
       this.rebuildHeldMeshes();
       this.chefSquashY = 1.15;
+      const isEn = this.callbacks.getSave().language === 'en';
       this.spawnFloatingPopupAt(
         st.pos,
         dish.isGolden
-          ? `${dish.dishLabel} vàng giòn`
+          ? isEn ? 'Golden!' : 'Vàng đẹp!'
           : dish.isBurnt
-            ? 'Hơi quá lửa'
-            : `${dish.dishLabel} sẵn sàng`,
+            ? isEn ? 'Burnt' : 'Cháy rồi'
+            : isEn ? dish.dishLabel : dish.dishLabel,
         dish.isBurnt ? '#fca5a5' : '#86efac'
       );
     } else {
-      this.callbacks.onToast('Khay trên tay đã đầy — không thể gắp thêm.');
+      this.callbacks.onToast(
+        this.callbacks.getSave().language === 'en'
+          ? 'Your hands are full. Serve something first.'
+          : 'Hết tay cầm rồi. Mang bớt ra bàn đã.'
+      );
     }
   }
 
@@ -1205,7 +1394,11 @@ export class Bistro3DGame {
 
     if (save.manualRecipeMode && !st.cooking && !this.chosenRecipe) {
       if (this.heldDishes.length >= this.getMaxCarry()) {
-        this.callbacks.onToast('Khay trên tay đã đầy — hãy giao bớt món trước.');
+        this.callbacks.onToast(
+          save.language === 'en'
+            ? 'Your hands are full. Serve something first.'
+            : 'Hết tay cầm rồi. Mang bớt ra bàn đã.'
+        );
         return;
       }
       this.callbacks.onRequestOpenRecipePicker?.();
@@ -1214,15 +1407,15 @@ export class Bistro3DGame {
 
     const isHeatStation = st.id === 'grill' || st.id === 'fryer';
     if (isHeatStation && st.cooking && !this.camState.firstPersonMode) {
-      if (st.id === 'grill' && !st.flipped && st.sideAHeat >= 20) {
-        this.triggerCounterStepForStation(st, 'flip');
-        return;
-      }
       const idealMin = st.id === 'grill' ? 68 : 70;
       const idealMax = st.id === 'grill' ? 88 : 90;
       const isGrill = st.id === 'grill';
       const sideAEval = isGrill ? evaluateHeatQuality(st.sideAHeat, idealMin, idealMax, this.bonuses.goldenZoneBonus) : null;
       const sideBEval = isGrill ? evaluateHeatQuality(st.sideBHeat, idealMin, idealMax, this.bonuses.goldenZoneBonus) : null;
+      if (isGrill && !st.flipped && sideAEval!.status !== 'burnt' && st.sideAHeat >= 20) {
+        this.triggerCounterStepForStation(st, 'flip');
+        return;
+      }
       const heatEval = evaluateHeatQuality(st.progress, idealMin, idealMax, this.bonuses.goldenZoneBonus);
       const canQuickGrab = isGrill
         ? (st.flipped && (sideBEval!.status === 'golden' || sideBEval!.status === 'burnt')) ||
@@ -1253,7 +1446,10 @@ export class Bistro3DGame {
         st.sideAHeat = 0;
         st.sideBHeat = 0;
         st.flipped = false;
+        st.flipAnimT = 0;
         st.autoHeld = false;
+        resetPrepToolVisuals3D(st);
+        st.rig.activeFoodAnchor.rotation.set(0, 0, 0);
         if (st.id === 'grill' && !save.zenMode) {
           st.fuel = Math.max(0, st.fuel - 25);
         }
@@ -1271,25 +1467,35 @@ export class Bistro3DGame {
     this.openCounterMode(st);
   }
 
-  private triggerCounterStepForStation(st: StationRuntimeState, action: 'primary' | 'flip' | 'exit' = 'primary'): void {
+  private triggerCounterStepForStation(
+    st: StationRuntimeState,
+    action: 'primary' | 'flip' | 'exit' = 'primary'
+  ): void {
+    this.dismissedFpsCounterStation = null;
     const prevActive = this.activeCounterStation;
     this.activeCounterStation = st.id;
     this.triggerCounterStep(action);
-    if (this.camState.firstPersonMode) {
+    // Chỉ giữ Counter Mode khi thực sự đã mở Counter Mode trước đó (không kẹt sau châm bếp/lật nhanh ở Overview)
+    if (prevActive !== st.id) {
       this.activeCounterStation = prevActive;
+      if (!prevActive && !this.camState.firstPersonMode && this.lastCounterSig !== '') {
+        this.lastCounterSig = '';
+        this.callbacks.onCounterPrepChanged?.(null);
+      }
     }
   }
 
-  private applyDishToTable(tb: TableRuntimeState, dish: HeldDishItem): boolean {
-    if (tb.phase !== 'seated' || !tb.order || !tb.customerRig) return false;
-    const slotIdx = bestSlot(dish.prepared, tb.order.items, tb.fulfilledSlots);
-    if (slotIdx < 0) return false;
+  private applyDishToTable(tb: TableRuntimeState, dish: HeldDishItem, deferMeshVisible = false): THREE.Group | null {
+    if (tb.phase !== 'seated' || !tb.order || !tb.customerRig) return null;
+    const slotIdx = bestSlot(dish.prepared, tb.order.items, tb.fulfilledSlots, this.bonuses.goldenZoneBonus);
+    if (slotIdx < 0) return null;
     tb.fulfilledSlots[slotIdx] = true;
     tb.delivered.push(dish.prepared);
     const dishMesh = createDish3D(dish.station, this.pbr, dish.variantColor, dish.isBurnt, 3, dish.prepared);
     const dCount = tb.rig.dishAnchor.children.length;
     dishMesh.position.set((dCount % 2) * 0.44 - 0.14, 0, Math.floor(dCount / 2) * 0.34 - 0.12);
     dishMesh.scale.setScalar(0.84);
+    if (deferMeshVisible) dishMesh.visible = false;
     tb.rig.dishAnchor.add(dishMesh);
 
     this.audio.playBowlClink(panFromX(tb.pos.x));
@@ -1317,21 +1523,71 @@ export class Bistro3DGame {
       const profile = CUSTOMERS_STORY_CONFIG.find((p) => p.id === order.customerId);
       if (profile) {
         const upcomingVisit = (save.customerVisits[profile.id] ?? 0) + 1;
+        const isEn = save.language === 'en';
         const line = dish.isBurnt
-          ? 'Hơi khét rồi, lần sau bớt lửa nhé.'
+          ? isEn ? 'It’s a bit burnt. I’ll eat around it.' : 'Hơi khét rồi. Thôi để ăn phần trong.'
           : !result.isPass
-            ? 'Hình như món này khác với lúc gọi…'
+            ? isEn ? 'Hm. Did I order this?' : 'Ủa, món này của ai vậy ta?'
             : result.accuracyScore < 90
-              ? 'Vị hôm nay hơi khác một chút.'
-              : happyLine(profile, order, upcomingVisit);
-        this.callbacks.onCustomerWhisper?.(profile.name, profile.roleTitle, line);
+              ? isEn ? 'A little different tonight.' : 'Bữa nay vị hơi khác.'
+              : happyLine(profile, order, upcomingVisit, save.language);
+        this.callbacks.onCustomerWhisper?.(
+          localizeCustomer(profile.id, 'name', profile.name, save.language),
+          localizeCustomer(profile.id, 'role', profile.roleTitle, save.language),
+          line
+        );
       }
-      this.spawnFloatingPopupAt(tb.pos, result.accuracyScore + '%', result.isPass ? '#fde68a' : '#fca5a5');
+      const talkIndex = result.isPass && !dish.isBurnt ? (this.callbacks.getPendingTalk?.(order.customerId) ?? -1) : -1;
+      if (talkIndex >= 0) {
+        tb.talkState = 'wants';
+        tb.talkIndex = talkIndex;
+        tb.eatTimer = TALK_WAIT_SEC;
+      }
     }
-    return true;
+    return dishMesh;
+  }
+
+  /** Ngồi xuống nói chuyện: camera lại gần, cả quán đứng yên cho tới khi nói xong. */
+  private startTalk(tb: TableRuntimeState): void {
+    if (this.talkTable || tb.talkState !== 'wants' || !tb.order || !tb.customerRig) return;
+    tb.talkState = 'talking';
+    this.talkTable = tb;
+    this.exitCounterMode();
+    this.walkTarget = null;
+    this.walkWaypoints = [];
+    this.pendingAutoInteract = null;
+    this.walkTargetRing.visible = false;
+    // Ăn xong rồi mới kể: trên bàn còn cái tô không.
+    clearGroup(tb.rig.dishAnchor);
+    tb.rig.dishAnchor.add(createDish3D('dirty', this.pbr));
+    this.grillLight.color.setHex(0xffd9ab);
+    if (document.pointerLockElement) document.exitPointerLock?.();
+    this.callbacks.onTalkStart?.({ customerId: tb.order.customerId, talkIndex: tb.talkIndex, worldX: tb.pos.x });
+  }
+
+  public isTalking(): boolean {
+    return this.talkTable !== null;
+  }
+
+  /** Nói xong thì khách chào và về; chưa nói hết thì để dành cho lần ghé sau. */
+  public endTalk(): void {
+    const tb = this.talkTable;
+    if (!tb) return;
+    this.talkTable = null;
+    tb.talkState = 'done';
+    tb.eatTimer = 0.9;
+    this.talkBlendHold = 0;
+    this.grillLight.position.copy(GRILL_LIGHT_POS);
+    this.grillLight.color.setHex(0xf97316);
+    this.lastPromptSig = '';
+    this.overlayDueMs = 0;
   }
 
   private interactWithTable(tb: TableRuntimeState, autoProximity = false): void {
+    if (tb.phase === 'eating' && tb.talkState === 'wants') {
+      if (!autoProximity) this.startTalk(tb);
+      return;
+    }
     if (tb.phase === 'needs_clean') {
       this.chefWorkPose = 'cleaning';
       this.chefSquashY = 0.88;
@@ -1339,7 +1595,7 @@ export class Bistro3DGame {
       completeTableCleanup3D(this.custCtx, tb);
       return;
     }
-    if (tb.phase === 'seated' && tb.order && this.heldDishes.length > 0) {
+    if (tb.phase === 'seated' && tb.order && tb.customerRig && this.heldDishes.length > 0) {
       let deliveredAny = false;
       let sawBurntForSlot = false;
       const startPos = new THREE.Vector3(this.chefPos.x, 1.05, this.chefPos.z);
@@ -1365,8 +1621,10 @@ export class Bistro3DGame {
         if (heldIdx >= 0) {
           const dish = this.heldDishes.splice(heldIdx, 1)[0]!;
           const endPos = new THREE.Vector3(tb.pos.x, 1.02, tb.pos.z);
-          this.spawnFlyingDish(dish, startPos, endPos, 0.26, 0.55);
-          this.applyDishToTable(tb, dish);
+          const placedMesh = this.applyDishToTable(tb, dish, true);
+          this.spawnFlyingDish(dish, startPos, endPos, 0.26, 0.55, () => {
+            if (placedMesh) placedMesh.visible = true;
+          });
           deliveredAny = true;
         }
       }
@@ -1374,7 +1632,11 @@ export class Bistro3DGame {
         this.rebuildHeldMeshes();
         this.chefSquashY = 0.88;
       } else if (!autoProximity && sawBurntForSlot) {
-        this.callbacks.onToast('Món bị cháy — mang ra thùng rác hoặc nhấn X để bỏ nhé!');
+        this.callbacks.onToast(
+          this.callbacks.getSave().language === 'en'
+            ? 'That one’s burnt. Throw it away and cook again.'
+            : 'Món này cháy rồi. Bỏ đi, nấu lại nha.'
+        );
       }
     }
   }
@@ -1382,6 +1644,7 @@ export class Bistro3DGame {
   private petCalicoCat(): void {
     if (this.catPetCooldown > 0) return;
     if (!this.callbacks.getSave().ownedUpgrades.includes('calico_cat')) return;
+    const isEn = this.callbacks.getSave().language === 'en';
     this.catPetCooldown = 3.2;
     const catPos = this.envFx.catLivePos;
     this.audio.playCatPurr(panFromX(catPos.x));
@@ -1400,12 +1663,16 @@ export class Bistro3DGame {
       }
       if (buffedCount > 0) {
         this.catPatienceBuffCooldown = 25;
-        this.spawnFloatingPopupAt(catPos, 'Meo~ +8% kiên nhẫn', '#f9a8d4');
-        this.callbacks.onToast('Mèo Tam Thể dụi đầu — khách trong quán vui hơn (+8% kiên nhẫn)!');
+        this.spawnFloatingPopupAt(catPos, isEn ? 'Purr' : 'Meo', '#f9a8d4');
+        this.callbacks.onToast(
+          isEn
+            ? 'Everyone is watching the cat. Nobody minds waiting now.'
+            : 'Cả quán mải nhìn con mèo, quên mất đang đợi món.'
+        );
         return;
       }
     }
-    this.spawnFloatingPopupAt(catPos, 'Meo~ Ấm quá', '#f9a8d4');
+    this.spawnFloatingPopupAt(catPos, isEn ? 'Purr' : 'Grừ', '#f9a8d4');
   }
 
   private spawnFlyingDish(
@@ -1435,18 +1702,13 @@ export class Bistro3DGame {
     const safe = resolveTableCollision(x, z, this.tables);
     const fy = safe.z > 4.8 ? -0.04 : 0;
     const endVec = new THREE.Vector3(safe.x, fy, safe.z);
-    this.walkWaypoints = [];
-    if (
-      Math.abs(this.chefPos.x) > 2.6 &&
-      Math.abs(safe.x) > 2.6 &&
-      Math.abs(safe.z - this.chefPos.z) > 1.7
-    ) {
-      const aisleX = this.chefPos.x > 0 ? 1.9 : -1.9;
-      this.walkWaypoints.push(
-        new THREE.Vector3(aisleX, this.chefPos.z > 4.8 ? -0.04 : 0, this.chefPos.z),
-        new THREE.Vector3(aisleX, fy, safe.z)
-      );
-    }
+    this.walkWaypoints = buildSafeFloorWaypoints(
+      this.chefPos.x,
+      this.chefPos.z,
+      safe.x,
+      safe.z,
+      this.tables
+    );
     this.walkTarget = endVec;
     this.walkTargetRing.position.set(safe.x, fy + 0.03, safe.z);
     this.walkTargetRing.visible = true;
@@ -1462,6 +1724,7 @@ export class Bistro3DGame {
   }
 
   public spawnFloatingPopupAt(worldPos: THREE.Vector3, text: string, color = '#f6d186'): void {
+    if (this.disposed) return;
     const screen = this.overlayHud.projectToScreen(
       this.camera,
       this.viewWidth,
@@ -1472,15 +1735,17 @@ export class Bistro3DGame {
     );
     if (!screen) return;
     const el = document.createElement('div');
-    el.className = 'floating-3d-popup';
+    el.className = 'world-float-popup';
     el.textContent = text;
     el.style.left = `${screen.x}px`;
     el.style.top = `${screen.y}px`;
     el.style.color = color;
     this.overlayLayer.appendChild(el);
-    window.setTimeout(() => {
+    const tid = window.setTimeout(() => {
+      this.popupTimers.delete(tid);
       el.remove();
     }, 1250);
+    this.popupTimers.add(tid);
   }
 
   private rebuildHeldMeshes(): void {
@@ -1520,48 +1785,63 @@ export class Bistro3DGame {
     }
 
     const save = this.callbacks.getSave();
-    const intervalMs = 1000 / (save.fpsCap === 30 ? 30 : 60);
-    if (nowMs + 0.5 < this.nextFrameMs) return;
-    this.nextFrameMs = Math.max(this.nextFrameMs + intervalMs, nowMs + intervalMs * 0.25);
+    // Chỉ giới hạn khung hình bằng đồng hồ khi người chơi chọn 30 FPS (tránh micro-stutter trên màn 60Hz)
+    if (save.fpsCap === 30) {
+      const intervalMs = 1000 / 30;
+      if (nowMs + 0.5 < this.nextFrameMs) return;
+      this.nextFrameMs = Math.max(this.nextFrameMs + intervalMs, nowMs + intervalMs * 0.25);
+    }
     const rawDt = Math.max(0, (nowMs - this.lastRafMs) / 1000);
     this.lastRafMs = nowMs;
     const dt = clampDeltaTime(rawDt);
+    const paused = this.callbacks.isPaused();
 
-    this.fpsSamples += 1;
-    this.fpsClockSec += rawDt;
-    if (this.fpsClockSec >= 0.5) {
-      this.currentFps = Math.round(this.fpsSamples / this.fpsClockSec);
-      this.fpsSamples = 0;
-      this.fpsClockSec = 0;
-      const fpsEl = document.getElementById('fps-hud-badge');
-      if (fpsEl) {
-        fpsEl.style.display = save.showFpsHud ? 'inline-flex' : 'none';
-        if (save.showFpsHud) {
-          fpsEl.textContent = `${this.currentFps} FPS · ${save.dprCap}x`;
+    if (!paused) {
+      this.fpsSamples += 1;
+      this.fpsClockSec += rawDt;
+      if (this.fpsClockSec >= 0.5) {
+        this.currentFps = Math.round(this.fpsSamples / this.fpsClockSec);
+        this.fpsSamples = 0;
+        this.fpsClockSec = 0;
+        const fpsEl = document.getElementById('fps-hud-badge');
+        if (fpsEl) {
+          fpsEl.style.display = save.showFpsHud ? 'inline-flex' : 'none';
+          if (save.showFpsHud) {
+            const effDpr = this.adaptiveDowngraded ? Math.min(save.dprCap, 1) : save.dprCap;
+            fpsEl.textContent = `${this.currentFps} FPS, ${effDpr}x`;
+          }
+        }
+        if (save.perfPreset !== 'low' && !this.adaptiveDowngraded) {
+          if (this.currentFps > 0 && this.currentFps < 26) {
+            this.lowFpsStreakSec += 0.5;
+          } else {
+            this.lowFpsStreakSec = Math.max(0, this.lowFpsStreakSec - 0.5);
+          }
+          if (this.lowFpsStreakSec >= 4.0) {
+            this.adaptiveDowngraded = true;
+            this.usePostFx = false;
+            const capDpr = Math.min(window.devicePixelRatio || 1, 1.0);
+            this.renderer.setPixelRatio(capDpr);
+            this.composer?.setPixelRatio(capDpr);
+            this.pbr.applyQualityTier(true);
+            this.envFx.rainMesh.count = Math.min(this.envFx.rainMesh.count, 45);
+            this.callbacks.onToast(
+              save.language === 'en'
+                ? 'Your device is working hard, so the picture is a bit simpler now.'
+                : 'Máy đang nặng nên hình được giảm bớt cho đỡ giật.'
+            );
+          }
         }
       }
-      if (!this.callbacks.isPaused() && save.perfPreset !== 'low' && !this.adaptiveDowngraded) {
-        if (this.currentFps > 0 && this.currentFps < 26) {
-          this.lowFpsStreakSec += 0.5;
-        } else {
-          this.lowFpsStreakSec = Math.max(0, this.lowFpsStreakSec - 0.5);
-        }
-        if (this.lowFpsStreakSec >= 4.0) {
-          this.adaptiveDowngraded = true;
-          this.usePostFx = false;
-          const capDpr = Math.min(window.devicePixelRatio || 1, 1.0);
-          this.renderer.setPixelRatio(capDpr);
-          this.composer.setPixelRatio(capDpr);
-          this.envFx.rainMesh.count = Math.min(this.envFx.rainMesh.count, 45);
-          this.callbacks.onToast('Thiết bị đang tải nặng — đã tự tối ưu nhẹ đồ họa để giữ mượt.');
-        }
-      }
-    }
 
-    this.timeSec += dt;
-    this.camState.introProgress = Math.min(1, this.camState.introProgress + dt * 0.85);
+      this.timeSec += dt;
+      this.camState.introProgress = Math.min(1, this.camState.introProgress + dt * 0.85);
+      const targetCounterBlend = this.activeCounterStation && !this.camState.firstPersonMode ? 1 : 0;
+      this.counterBlend += (targetCounterBlend - this.counterBlend) * Math.min(1, dt * 10);
 
-    if (!this.callbacks.isPaused()) {
+      if (this.talkTable) {
+        this.updateTalkScene(dt, save);
+      } else {
       this.chefWorkPose = 'idle';
       this.updateChefMovement(dt);
       updateStations3D(this.stationCtx, dt, save);
@@ -1573,20 +1853,75 @@ export class Bistro3DGame {
       if (this.activeCounterStation || this.camState.firstPersonMode) {
         this.emitCounterPrepState();
       }
+      this.emitStationStatuses(save);
+      this.updateEnvironmentAndFx(dt, save);
+      updateCameraFollow3D(this.camHost, this.camState, dt);
+      }
     }
 
-    this.updateEnvironmentAndFx(dt, save);
-    updateCameraFollow3D(this.camHost, this.camState, dt);
-
-    if (this.usePostFx) {
+    if (this.usePostFx && this.composer) {
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);
     }
-    if (nowMs >= this.overlayDueMs) {
+    if (!paused && nowMs >= this.overlayDueMs) {
       this.overlayDueMs = nowMs + (save.perfPreset === 'low' ? 58 : 32);
       this.syncWorldHtmlOverlays(save);
     }
+  }
+
+  private updateTalkScene(dt: number, save: SaveDataV1): void {
+    const tb = this.talkTable;
+    const rig = tb?.customerRig;
+    if (!tb || !rig) {
+      this.endTalk();
+      return;
+    }
+    const easeIn = this.reducedMotion ? 1 : Math.min(1, dt * 4.2);
+    this.talkBlendHold = Math.min(1, this.talkBlendHold + dt);
+    // Người kể nhìn về phía mình, thở nhẹ, thỉnh thoảng gật đầu.
+    rig.headGroup.rotation.y += (0 - rig.headGroup.rotation.y) * easeIn;
+    const nod = this.reducedMotion ? 0 : Math.max(0, Math.sin(this.timeSec * 0.9)) * Math.sin(this.timeSec * 5.4) * 0.035;
+    rig.headGroup.rotation.x += (nod - rig.headGroup.rotation.x) * Math.min(1, dt * 6);
+    rig.headGroup.rotation.z = this.reducedMotion ? 0 : Math.sin(this.timeSec * 0.7) * 0.035;
+    rig.rightArmPivot.rotation.x += (-0.2 - rig.rightArmPivot.rotation.x) * Math.min(1, dt * 4);
+    rig.rightArmPivot.rotation.z += (-0.14 - rig.rightArmPivot.rotation.z) * Math.min(1, dt * 4);
+    rig.chopsticksGroup.visible = false;
+    rig.smileMesh.visible = true;
+    rig.frownMesh.visible = false;
+    rig.eyesGroup.scale.y = this.timeSec % 3.7 > 3.58 ? 0.12 : 1;
+    this.chef.root.visible = false;
+
+    rig.headGroup.getWorldPosition(this.talkHead);
+    const yaw = rig.root.rotation.y;
+    const isPortrait = this.viewHeight > this.viewWidth * 1.15;
+    const dist = isPortrait ? 3.5 : 3.1;
+    // Lệch về phía không có khay gia vị, để ống đũa khỏi che mặt khách.
+    const side = -0.46;
+    this.talkCam.set(
+      this.talkHead.x + Math.sin(yaw + side) * dist,
+      this.talkHead.y + 0.42,
+      this.talkHead.z + Math.cos(yaw + side) * dist
+    );
+    // Mượn đèn bếp than rọi vào mặt người kể.
+    this.grillLight.position.set(this.talkHead.x + Math.sin(yaw + 0.5) * 1.6, this.talkHead.y + 0.7, this.talkHead.z + Math.cos(yaw + 0.5) * 1.6);
+    this.talkLook.set(this.talkHead.x, this.talkHead.y - (isPortrait ? 0.62 : 0.34), this.talkHead.z);
+    if (this.reducedMotion || this.talkBlendHold <= dt) {
+      if (this.reducedMotion) this.camera.position.copy(this.talkCam);
+      this.talkLookNow.copy(this.talkLook);
+    }
+    this.camera.position.lerp(this.talkCam, easeIn);
+    this.talkLookNow.lerp(this.talkLook, easeIn);
+    this.camera.lookAt(this.talkLookNow);
+    const fov = isPortrait ? 46 : 34;
+    if (Math.abs(this.camera.fov - fov) > 0.05) {
+      this.camera.fov += (fov - this.camera.fov) * easeIn;
+      this.camera.updateProjectionMatrix();
+    }
+    this.backWallGroup.visible = this.camera.position.z >= -4.2;
+    this.leftWallGroup.visible = this.camera.position.x >= -8.2;
+    this.rightWallGroup.visible = this.camera.position.x <= 8.2;
+    this.updateEnvironmentAndFx(dt, save);
   }
 
   private updateChefMovement(dt: number): void {
@@ -1600,13 +1935,26 @@ export class Bistro3DGame {
     this.chef.bodyGroup.scale.set(invXZ, this.chefSquashY, invXZ);
 
     if (this.activeCounterStation) {
-      this.chefMoving = false;
-      this.prevChefVelX = 0;
-      this.prevChefVelZ = 0;
-      this.traySwayX *= 0.85;
-      this.traySwayZ *= 0.85;
-      this.chef.heldAnchor.rotation.set(this.traySwayZ, 0, this.traySwayX);
-      return;
+      const pressedMove =
+        this.camState.keysPressed.has('w') ||
+        this.camState.keysPressed.has('a') ||
+        this.camState.keysPressed.has('s') ||
+        this.camState.keysPressed.has('d') ||
+        this.camState.keysPressed.has('arrowup') ||
+        this.camState.keysPressed.has('arrowdown') ||
+        this.camState.keysPressed.has('arrowleft') ||
+        this.camState.keysPressed.has('arrowright');
+      if (pressedMove) {
+        this.exitCounterMode();
+      } else {
+        this.chefMoving = false;
+        this.prevChefVelX = 0;
+        this.prevChefVelZ = 0;
+        this.traySwayX *= 0.85;
+        this.traySwayZ *= 0.85;
+        this.chef.heldAnchor.rotation.set(this.traySwayZ, 0, this.traySwayX);
+        return;
+      }
     }
 
     let moveX = 0;
@@ -1643,11 +1991,12 @@ export class Bistro3DGame {
       }
     }
 
-    let speed = 6.4;
+    const flowBoost = (this.callbacks.getShiftStreak?.() ?? 0) >= 3 ? 1.12 : 1.0;
+    let speed = 6.4 * flowBoost;
     if (this.dashTimer > 0) {
       moveX = this.dashDirX;
       moveZ = this.dashDirZ;
-      speed = 14.2;
+      speed = 14.2 * flowBoost;
     } else if (Math.hypot(moveX, moveZ) < 0.05 && (this.walkWaypoints.length > 0 || this.walkTarget)) {
       const activeGoal = this.walkWaypoints.length > 0 ? this.walkWaypoints[0]! : this.walkTarget!;
       const dx = activeGoal.x - this.chefPos.x;
@@ -1680,7 +2029,11 @@ export class Bistro3DGame {
                 this.heldDishes.splice(burntIdx, 1);
                 this.rebuildHeldMeshes();
                 this.audio.playTapPlop(210, panFromX(TRASH_POS.x));
-                this.spawnFloatingPopupAt(TRASH_POS, 'Đã bỏ món cháy', '#fca5a5');
+                this.spawnFloatingPopupAt(
+          TRASH_POS,
+          this.callbacks.getSave().language === 'en' ? 'Thrown away' : 'Bỏ rồi',
+          '#fca5a5'
+        );
               }
             } else if (pending.kind === 'cat') {
               this.petCalicoCat();
@@ -1773,7 +2126,7 @@ export class Bistro3DGame {
     for (const tb of this.tables) {
       const d = Math.hypot(this.chefPos.x - tb.pos.x, this.chefPos.z - tb.pos.z);
       if (d >= 1.95) continue;
-      if (tb.phase === 'needs_clean') {
+      if (tb.phase === 'needs_clean' && d < 1.35) {
         this.interactWithTable(tb, true);
         return;
       }
@@ -1792,7 +2145,11 @@ export class Bistro3DGame {
       this.heldDishes.splice(burntIdx, 1);
       this.rebuildHeldMeshes();
       this.audio.playTapPlop(210, panFromX(TRASH_POS.x));
-      this.spawnFloatingPopupAt(TRASH_POS, 'Đã bỏ món cháy', '#fca5a5');
+      this.spawnFloatingPopupAt(
+        TRASH_POS,
+        this.callbacks.getSave().language === 'en' ? 'Thrown away' : 'Bỏ rồi',
+        '#fca5a5'
+      );
     }
   }
 
@@ -1831,10 +2188,6 @@ export class Bistro3DGame {
     if (this.activeCounterStation && !this.camState.firstPersonMode) {
       this.nearbyTarget = null;
       this.fpRig.updateBeacon(false, 0, 0, 0, 'amber', this.timeSec);
-      if (this.lastQuickChoicesSig !== '') {
-        this.lastQuickChoicesSig = '';
-        this.callbacks.onQuickChoicesChanged?.(null, []);
-      }
       return;
     }
     let best: typeof this.nearbyTarget = null;
@@ -1853,19 +2206,24 @@ export class Bistro3DGame {
       return dot * 3.0 - d * 0.5;
     };
 
+    const isEn = save.language === 'en';
     for (const tb of this.tables) {
       const sc = getGazeScore(tb.pos.x, tb.pos.z, this.camState.firstPersonMode ? 3.3 : 2.25);
       if (sc === null) continue;
       if (tb.phase === 'needs_clean' && sc + 1.0 > bestScore) {
         bestScore = sc + 1.0;
-        best = { kind: 'clean', tb, label: 'Thu xu & Dọn bàn', ready: true };
+        best = { kind: 'clean', tb, label: isEn ? 'Clear the table' : 'Dọn bàn, lấy tiền', ready: true };
+      } else if (tb.phase === 'eating' && tb.talkState === 'wants' && tb.order && sc + 1.1 > bestScore) {
+        bestScore = sc + 1.1;
+        const who = getShortGuestName(tb.order.customerId, save.language);
+        best = { kind: 'talk', tb, label: isEn ? `Sit with ${who}` : `Ngồi với ${who} một chút`, ready: true };
       } else if (tb.phase === 'seated' && tb.order && this.heldDishes.length > 0) {
         const hasMatch = tb.order.items.some(
           (it, idx) => !tb.fulfilledSlots[idx] && this.heldDishes.some((h) => h.station === it.station)
         );
         if (hasMatch && sc + 1.2 > bestScore) {
           bestScore = sc + 1.2;
-          best = { kind: 'serve', tb, label: 'Đặt món lên bàn', ready: true };
+          best = { kind: 'serve', tb, label: isEn ? 'Serve' : 'Đặt xuống bàn', ready: true };
         }
       }
     }
@@ -1876,22 +2234,50 @@ export class Bistro3DGame {
       if (sc === null) continue;
       if (sc > bestScore) {
         bestScore = sc;
-        let lbl = `Vào ${STATION_NAMES[st.id]}`;
+        const stLocal = localizeStationName(st.id, STATION_NAMES[st.id], save.language);
+        let lbl = isEn ? `Cook at the ${stLocal.toLowerCase()}` : `Đứng vào ${stLocal.toLowerCase()}`;
         const needsRefill = (st.id === 'noodle' || st.id === 'grill') && !save.zenMode && !st.cooking && st.fuel <= 15;
         if (this.camState.firstPersonMode) {
           if (needsRefill) {
-            lbl = st.id === 'noodle' ? 'Châm nước dùng (+3 Xu)' : 'Thêm than hồng (+3 Xu)';
+            lbl = isEn
+              ? st.id === 'noodle' ? 'Top up broth' : 'Add charcoal'
+              : st.id === 'noodle' ? 'Châm nước lèo' : 'Thêm than';
           } else if (st.id === 'noodle') {
-            lbl = st.prepStep === 0 ? 'Múc sợi mì' : st.prepStep === 1 ? 'Chan nước dùng' : 'Thêm đồ ăn kèm';
+            lbl = isEn
+              ? st.prepStep === 0 ? 'Noodles in' : st.prepStep === 1 ? 'Pour the broth' : 'Toppings on'
+              : st.prepStep === 0 ? 'Trụng mì' : st.prepStep === 1 ? 'Chan nước' : 'Bày đồ ăn kèm';
           } else if (st.id === 'drink') {
-            lbl = st.prepStep === 0 ? 'Chuẩn bị ly' : st.prepStep === 1 ? 'Rót nước' : 'Dập nắp ly';
+            lbl = isEn
+              ? st.prepStep === 0 ? 'Take a cup' : st.prepStep === 1 ? 'Pour' : 'Lid on'
+              : st.prepStep === 0 ? 'Lấy ly' : st.prepStep === 1 ? 'Rót nước' : 'Đậy nắp';
           } else if (st.id === 'grill') {
-            lbl = !st.cooking ? 'Đặt lên vỉ' : !st.flipped && st.progress < 68 ? 'Lật và quét sốt' : `Gắp món (${Math.round(st.progress)}%)`;
+            if (!st.cooking) {
+              lbl = isEn ? 'Onto the grill' : 'Đặt lên vỉ';
+            } else if (!st.flipped) {
+              const sA = evaluateHeatQuality(st.sideAHeat, 68, 88, this.bonuses.goldenZoneBonus);
+              lbl = isEn
+                ? sA.status === 'burnt'
+                  ? 'Take it off, it’s burnt'
+                  : sA.status === 'golden'
+                    ? 'Flip now'
+                    : 'Flip'
+                : sA.status === 'burnt'
+                  ? 'Gắp ra, cháy rồi'
+                  : sA.status === 'golden'
+                    ? 'Lật liền'
+                    : 'Lật';
+            } else {
+              lbl = isEn ? 'Take it off' : 'Gắp ra';
+            }
           } else {
-            lbl = !st.cooking ? 'Nhúng giỏ chiên' : `Vớt giỏ (${Math.round(st.progress)}%)`;
+            lbl = isEn
+              ? !st.cooking ? 'Basket in' : 'Lift it'
+              : !st.cooking ? 'Thả giỏ vô chảo' : 'Vớt lên';
           }
         } else if (needsRefill) {
-          lbl = st.id === 'noodle' ? 'Châm nước dùng (+3 Xu)' : 'Thêm than hồng (+3 Xu)';
+          lbl = isEn
+            ? st.id === 'noodle' ? 'Top up broth' : 'Add charcoal'
+            : st.id === 'noodle' ? 'Châm nước lèo' : 'Thêm than';
         }
         best = { kind: 'station', st, label: lbl, ready: true };
       }
@@ -1901,7 +2287,7 @@ export class Bistro3DGame {
       const sc = getGazeScore(TRASH_POS.x, TRASH_POS.z, 2.5);
       if (sc !== null && sc > bestScore) {
         bestScore = sc;
-        best = { kind: 'trash', label: 'Bỏ món cháy', ready: true };
+        best = { kind: 'trash', label: isEn ? 'Throw it away' : 'Bỏ món cháy', ready: true };
       }
     }
 
@@ -1910,7 +2296,7 @@ export class Bistro3DGame {
       const sc = getGazeScore(catPos.x, catPos.z, 2.4);
       if (sc !== null && sc > bestScore) {
         bestScore = sc;
-        best = { kind: 'cat', label: 'Vuốt mèo', ready: true };
+        best = { kind: 'cat', label: isEn ? 'Pet the cat' : 'Vuốt con mèo', ready: true };
       }
     }
 
@@ -1921,7 +2307,7 @@ export class Bistro3DGame {
         const needsRefill =
           (best.st.id === 'noodle' || best.st.id === 'grill') && !save.zenMode && !best.st.cooking && best.st.fuel <= 15;
         this.fpRig.updateBeacon(true, best.st.pos.x, 0, best.st.pos.z + 0.15, needsRefill ? 'orange' : 'amber', this.timeSec, 1.32);
-      } else if (best.kind === 'serve' || best.kind === 'clean') {
+      } else if (best.kind === 'serve' || best.kind === 'clean' || best.kind === 'talk') {
         this.fpRig.updateBeacon(true, best.tb.pos.x, best.tb.pos.y, best.tb.pos.z, 'green', this.timeSec, 1.45);
       } else if (best.kind === 'trash') {
         this.fpRig.updateBeacon(true, TRASH_POS.x, 0, TRASH_POS.z, 'orange', this.timeSec, 0.92);
@@ -1936,27 +2322,31 @@ export class Bistro3DGame {
       best?.kind === 'station' &&
       !best.st.cooking &&
       (save.zenMode || (best.st.id !== 'noodle' && best.st.id !== 'grill') || best.st.fuel > 15);
-    if (canPick && best?.kind === 'station') {
-      const waiting = this.waitingRecipes(best.st.id).slice(0, 3);
-      const choices: QuickStationChoice[] = waiting.map((recipe, idx) => ({
-        index: idx,
-        label: this.formatShortOrderItem(recipe),
-        note: extractDishSpecialNote(recipe),
-        recipe
-      }));
-      const qSig = `${best.st.id}:${choices.map((c) => `${c.label}_${c.note}`).join('|')}`;
-      if (qSig !== this.lastQuickChoicesSig) {
-        this.lastQuickChoicesSig = qSig;
-        this.callbacks.onQuickChoicesChanged?.(best.st.id, choices);
-      }
-    } else if (this.lastQuickChoicesSig !== '') {
-      this.lastQuickChoicesSig = '';
-      this.callbacks.onQuickChoicesChanged?.(null, []);
+
+    // Đứng ở bếp mà bếp này không còn phiếu nào thì chỉ sang việc khác.
+    if (
+      best?.kind === 'station' &&
+      canPick &&
+      !this.camState.firstPersonMode &&
+      !save.manualRecipeMode &&
+      (!this.hasUncookedOrder(best.st.id) || this.heldDishes.length >= this.getMaxCarry()) &&
+      this.findNextTask()
+    ) {
+      best = null;
+      this.nearbyTarget = null;
     }
+    const nextTask = best || this.camState.firstPersonMode ? null : this.findNextTask();
 
     const state: ActionPromptState = best
       ? { visible: true, label: best.label, kind: best.kind, ready: best.ready }
-      : { visible: true, label: this.camState.firstPersonMode ? '' : 'Tới gần bếp/bàn', kind: 'idle', ready: false };
+      : nextTask
+      ? { visible: true, label: this.describeTask(nextTask, isEn), kind: 'idle', ready: true }
+      : {
+          visible: true,
+          label: this.camState.firstPersonMode ? '' : isEn ? 'Walk to a stove or a table' : 'Lại gần bếp hoặc bàn',
+          kind: 'idle',
+          ready: false
+        };
     state.canChoose = Boolean(canPick);
     const sig = `${state.canChoose}_${state.kind}_${state.label}_${state.ready ? 1 : 0}`;
     if (sig !== this.lastPromptSig) {
@@ -1966,8 +2356,21 @@ export class Bistro3DGame {
   }
 
   private emitCounterPrepState(): void {
-    const payload = buildCounterPrepState3D(this.stationCtx);
-    if (!payload) return;
+    const nearId = this.nearbyTarget?.kind === 'station' ? this.nearbyTarget.st.id : null;
+    if (this.dismissedFpsCounterStation && nearId !== this.dismissedFpsCounterStation) {
+      this.dismissedFpsCounterStation = null;
+    }
+    const payload =
+      this.camState.firstPersonMode && !this.activeCounterStation && nearId && nearId === this.dismissedFpsCounterStation
+        ? null
+        : buildCounterPrepState3D(this.stationCtx);
+    if (!payload) {
+      if (this.lastCounterSig !== '') {
+        this.lastCounterSig = '';
+        this.callbacks.onCounterPrepChanged?.(null);
+      }
+      return;
+    }
     const sig = `${payload.stationId}_${payload.dishLabel}_${payload.canChoose}_${payload.step}_${payload.status}_${payload.progressPct}_${payload.flipped ? 1 : 0}_${payload.barCustomerName ?? ''}`;
     if (sig !== this.lastCounterSig) {
       this.lastCounterSig = sig;
@@ -1988,10 +2391,68 @@ export class Bistro3DGame {
       isPaused: this.callbacks.isPaused(),
       panFromX,
       renderer: this.renderer,
-      bloomPass: this.bloomPass
+      bloomPass: this.bloomPass ?? undefined
     });
     if (this.walkTargetRing.visible) {
       this.walkTargetRing.scale.setScalar(1 + Math.sin(this.timeSec * 7.5) * 0.1);
+    }
+  }
+
+  private emitStationStatuses(save: SaveDataV1): void {
+    const onChange = this.callbacks.onStationStatusChanged;
+    if (!onChange) return;
+    const pendingByStation: Record<StationId, number> = {
+      noodle: 0,
+      grill: 0,
+      fryer: 0,
+      drink: 0
+    };
+    for (const tb of this.tables) {
+      if ((tb.phase === 'seated' || tb.phase === 'walking_in') && tb.order) {
+        for (let i = 0; i < tb.order.items.length; i++) {
+          if (!tb.fulfilledSlots[i]) {
+            const stId = tb.order.items[i]!.station;
+            pendingByStation[stId] += 1;
+          }
+        }
+      }
+    }
+    const statuses: StationHudStatus[] = [];
+    const sigParts: string[] = [];
+    for (const st of this.stations) {
+      const pendingCount = pendingByStation[st.id];
+      let state: StationHudStatus['state'] = 'idle';
+      let progressPct = 0;
+      if (st.unlocked) {
+        const needsRefill =
+          (st.id === 'noodle' || st.id === 'grill') && !save.zenMode && !st.cooking && st.fuel <= 15;
+        if (needsRefill) {
+          state = 'refill';
+        } else if (st.cooking) {
+          if (st.id === 'grill' || st.id === 'fryer') {
+            const idealMin = st.id === 'grill' ? 68 : 70;
+            const idealMax = st.id === 'grill' ? 88 : 90;
+            const q = evaluateHeatQuality(st.progress, idealMin, idealMax, this.bonuses.goldenZoneBonus);
+            const anyBurnt =
+              st.id === 'grill'
+                ? evaluateHeatQuality(st.sideAHeat, idealMin, idealMax, this.bonuses.goldenZoneBonus).status === 'burnt' ||
+                  evaluateHeatQuality(st.sideBHeat, idealMin, idealMax, this.bonuses.goldenZoneBonus).status === 'burnt'
+                : q.status === 'burnt';
+            state = anyBurnt ? 'burnt' : q.status === 'golden' ? 'golden' : 'cooking';
+            progressPct = Math.min(100, Math.round(st.progress));
+          } else {
+            state = 'cooking';
+            progressPct = Math.round((st.prepStep / 3) * 100);
+          }
+        }
+      }
+      statuses.push({ id: st.id, pendingCount, state, progressPct });
+      sigParts.push(`${st.id}:${pendingCount}:${state}:${Math.round(progressPct / 10)}`);
+    }
+    const sig = sigParts.join('|');
+    if (sig !== this.lastStationStatusSig) {
+      this.lastStationStatusSig = sig;
+      onChange(statuses);
     }
   }
 
@@ -2007,20 +2468,39 @@ export class Bistro3DGame {
       counterBlend: this.counterBlend,
       activeCounterStation: this.activeCounterStation,
       formatShortOrderItem: (it) => this.formatShortOrderItem(it),
-      extractDishSpecialNote,
+      describeExtras: (it) => dishExtras(it, save.language),
       onOrderTicketsChanged: this.callbacks.onOrderTicketsChanged
     });
   }
 
   public dispose(): void {
+    if (this.disposed) return;
     this.disposed = true;
     this.abortController.abort();
+    for (const tid of this.popupTimers) {
+      window.clearTimeout(tid);
+    }
+    this.popupTimers.clear();
+    for (const st of this.stations) {
+      st.labelEl?.remove();
+      st.labelEl = null;
+    }
+    for (const tb of this.tables) {
+      tb.bubbleEl?.remove();
+      tb.bubbleEl = null;
+    }
+    this.overlayLayer.innerHTML = '';
     this.envFx.dispose();
     this.fpRig.dispose();
     disposeObject3D(this.scene);
+    disposeDishCaches();
+    disposeCharacterCaches();
     this.pbr.dispose();
     this.envRenderTarget.dispose();
-    this.composer.dispose();
+    this.bloomPass?.dispose();
+    this.outputPass?.dispose();
+    this.composer?.dispose();
+    this.renderer.domElement.remove();
     this.renderer.dispose();
   }
 }

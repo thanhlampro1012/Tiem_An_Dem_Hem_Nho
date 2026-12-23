@@ -8,12 +8,7 @@ const config = {
   plugins: {
     StatusBar: {
       style: 'DARK',
-      backgroundColor: '#120d0a'
-    },
-    SplashScreen: {
-      launchAutoHide: true,
-      backgroundColor: '#120d0a',
-      showSpinner: false
+      backgroundColor: '#0a3b3e'
     }
   }
 };

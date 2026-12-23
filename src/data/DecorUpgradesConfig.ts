@@ -13,6 +13,10 @@ export const ALLEY_FEAST_COST = 350;
 
 export function isLocalDevOrigin(): boolean {
   if (typeof window === 'undefined' || !window.location) return false;
+  const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+  if (typeof cap?.isNativePlatform === 'function' && cap.isNativePlatform()) {
+    return false;
+  }
   const proto = window.location.protocol;
   const host = window.location.hostname;
   return proto === 'file:' || host === 'localhost' || host === '127.0.0.1' || host === '';
@@ -20,6 +24,13 @@ export function isLocalDevOrigin(): boolean {
 
 export function isSandboxToggleAvailable(level: number): boolean {
   return DEV_SANDBOX_ENABLED || isLocalDevOrigin() || level >= SANDBOX_REWARD_UNLOCK_LEVEL;
+}
+
+/**
+ * Chế độ chơi thử 4 Trạm khi người chơi chưa đạt Lv.12 (chỉ cho thử bếp, không mở khóa mua đồ vượt cấp vào save chính)
+ */
+export function isSandboxPracticeMode(level: number, sandboxUnlockAll: boolean): boolean {
+  return sandboxUnlockAll && level < SANDBOX_REWARD_UNLOCK_LEVEL;
 }
 
 /**
@@ -54,7 +65,7 @@ export const LEVEL_XP_THRESHOLDS: readonly number[] = [
 export const DECOR_UPGRADES_CONFIG: readonly DecorUpgradeDef[] = [
   {
     id: 'lantern_silk',
-    name: 'Đèn Lồng Lụa Đỏ Ấm',
+    name: 'Đèn lồng lụa đỏ',
     category: 'decor',
     assetKey: 'decor_lantern_silk',
     cost: 65,
@@ -63,11 +74,11 @@ export const DECOR_UPGRADES_CONFIG: readonly DecorUpgradeDef[] = [
     patienceBonusPct: 5,
     goldenZoneBonus: 0,
     autoLiftFryer: false,
-    description: 'Treo đôi đèn lồng lụa đung đưa dưới hiên gỗ (+8% Tiền Tip, +5% Kiên nhẫn).'
+    description: 'Bốn cái treo dưới mái hiên. Khách bo thêm chút.'
   },
   {
     id: 'noren_curtain',
-    name: 'Rèm Vải Noren Chàm Thêu Sóng',
+    name: 'Rèm vải chàm',
     category: 'decor',
     assetKey: 'decor_noren_curtain',
     cost: 95,
@@ -76,11 +87,11 @@ export const DECOR_UPGRADES_CONFIG: readonly DecorUpgradeDef[] = [
     patienceBonusPct: 6,
     goldenZoneBonus: 0,
     autoLiftFryer: false,
-    description: 'Tấm rèm truyền thống khẽ lay mỗi khi khách bước từ màn mưa vào quán (+10% Tip).'
+    description: 'Treo trên dãy bếp. Ngồi đợi thấy dễ chịu hơn.'
   },
   {
     id: 'broth_kettle',
-    name: 'Nồi Hầm Xương Giữ Nhiệt Nhanh',
+    name: 'Nồi nước lèo bằng đồng',
     category: 'equipment',
     assetKey: 'noodle_bowl_ceramic',
     cost: 125,
@@ -89,11 +100,11 @@ export const DECOR_UPGRADES_CONFIG: readonly DecorUpgradeDef[] = [
     patienceBonusPct: 6,
     goldenZoneBonus: 0,
     autoLiftFryer: false,
-    description: 'Nồi hầm đồng giữ nước dùng luôn nóng sánh đậm vị (+10% Tip, +6% Kiên nhẫn).'
+    description: 'Nước lúc nào cũng nóng. Khách bo thêm.'
   },
   {
     id: 'calico_cat',
-    name: 'Đệm Gỗ Cho Mèo Tam Thể',
+    name: 'Nệm cho con mèo',
     category: 'decor',
     assetKey: 'decor_calico_cat',
     cost: 140,
@@ -102,11 +113,11 @@ export const DECOR_UPGRADES_CONFIG: readonly DecorUpgradeDef[] = [
     patienceBonusPct: 12,
     goldenZoneBonus: 0,
     autoLiftFryer: false,
-    description: 'Chú mèo nằm cuộn tròn thở êm trên kệ khiến khách đứng chờ vui vẻ lâu hơn (+12% Kiên nhẫn).'
+    description: 'Con tam thể sẽ qua đây ngủ. Khách ngồi ngắm nó nên đợi lâu hơn, vuốt nó một cái là cả quán vui.'
   },
   {
     id: 'charcoal_regulator',
-    name: 'Bếp Than Hoa Giữ Nhiệt Chuẩn',
+    name: 'Kệ gia vị cạnh vỉ nướng',
     category: 'equipment',
     assetKey: 'decor_spice_shelf',
     cost: 190,
@@ -115,11 +126,11 @@ export const DECOR_UPGRADES_CONFIG: readonly DecorUpgradeDef[] = [
     patienceBonusPct: 0,
     goldenZoneBonus: 6,
     autoLiftFryer: false,
-    description: 'Mở rộng vùng chín vàng giòn hoàn hảo (Golden Zone) cho Vỉ Nướng & Chảo Chiên thêm +6%.'
+    description: 'Lửa đều hơn, dễ canh đúng lúc vàng.'
   },
   {
     id: 'lofi_radio',
-    name: 'Đài Radio Đèn Điện Tử Lo-Fi',
+    name: 'Cái radio cũ',
     category: 'decor',
     assetKey: 'decor_lofi_radio',
     cost: 240,
@@ -128,11 +139,11 @@ export const DECOR_UPGRADES_CONFIG: readonly DecorUpgradeDef[] = [
     patienceBonusPct: 10,
     goldenZoneBonus: 0,
     autoLiftFryer: false,
-    description: 'Phát giai điệu êm ái hòa cùng tiếng mưa rơi ngoài hẻm (+12% Tip, +10% Kiên nhẫn).'
+    description: 'Mở nhạc nho nhỏ. Khách ngồi không sốt ruột.'
   },
   {
     id: 'bonsai_pine',
-    name: 'Chậu Bonsai Tùng La Hán',
+    name: 'Chậu tùng',
     category: 'decor',
     assetKey: 'decor_bonsai_pine',
     cost: 380,
@@ -141,11 +152,11 @@ export const DECOR_UPGRADES_CONFIG: readonly DecorUpgradeDef[] = [
     patienceBonusPct: 8,
     goldenZoneBonus: 0,
     autoLiftFryer: false,
-    description: 'Điểm mảng xanh thanh tịnh trên góc quầy gỗ tuyết tùng (+12% Tiền Tip).'
+    description: 'Góc quầy có chút màu xanh. Khách bo thêm.'
   },
   {
     id: 'smart_fryer_timer',
-    name: 'Giỏ Chiên Tự Nảy Chống Cháy',
+    name: 'Giỏ chiên tự nhấc',
     category: 'equipment',
     assetKey: 'decor_brass_fan',
     cost: 480,
@@ -154,11 +165,11 @@ export const DECOR_UPGRADES_CONFIG: readonly DecorUpgradeDef[] = [
     patienceBonusPct: 0,
     goldenZoneBonus: 4,
     autoLiftFryer: true,
-    description: 'Tự động nhấc giỏ chiên ở điểm vàng giòn 82% để bạn rảnh tay pha nước & nướng thịt!'
+    description: 'Vàng là tự nhấc lên, hết lo cháy.'
   },
   {
     id: 'lucky_cat_gold',
-    name: 'Mèo Thần Tài Vẫy Tay Gốm Sứ',
+    name: 'Mèo thần tài',
     category: 'decor',
     assetKey: 'decor_lucky_cat',
     cost: 680,
@@ -167,6 +178,6 @@ export const DECOR_UPGRADES_CONFIG: readonly DecorUpgradeDef[] = [
     patienceBonusPct: 10,
     goldenZoneBonus: 0,
     autoLiftFryer: false,
-    description: 'Linh vật may mắn thu hút khách gọi Combo lớn và hào phóng tiền Tip (+18% Tip).'
+    description: 'Khách hay gọi thêm món, và bo nhiều hơn.'
   }
 ];

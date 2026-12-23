@@ -3,6 +3,8 @@ import {
   DECOR_UPGRADES_CONFIG,
   USE_CUSTOM_WEBP_SPRITES
 } from '../data/DecorUpgradesConfig.ts';
+import { isValidTalkLog } from '../data/Conversations.ts';
+import { sanitizeDiary } from '../data/Diary.ts';
 import type {
   BistroThemeId,
   LanguageId,
@@ -36,8 +38,24 @@ export function computeLegacySaveChecksum(data: Omit<SaveDataV1, 'checksum'>): n
   return hash >>> 0;
 }
 
-export function computeSaveChecksum(data: Omit<SaveDataV1, 'checksum'>): number {
+export function computeV14SaveChecksum(data: Omit<SaveDataV1, 'checksum'>): number {
   const payload = `${data.version}|${data.coins}|${data.xp}|${data.level}|${data.nightNumber}|${data.totalServed}|${data.perfectServed}|${data.bestShiftCoins}|${data.ownedUpgrades.slice().sort().join(',')}`;
+  let hash = 2166136261;
+  for (let i = 0; i < payload.length; i++) {
+    hash ^= payload.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+export function computeSaveChecksum(data: Omit<SaveDataV1, 'checksum'>): number {
+  const visitsStr = Object.keys(data.customerVisits)
+    .sort()
+    .map((k) => `${k}:${data.customerVisits[k] ?? 0}`)
+    .join(',');
+  const payload =
+    `${data.version}|${data.coins}|${data.xp}|${data.level}|${data.nightNumber}|${data.totalServed}|${data.perfectServed}|${data.bestShiftCoins}|${data.bestStreak}|${data.helperLevel}|${data.endlessBestServed}|${data.endlessBestCoins}|${data.alleyFeastActiveNight}|` +
+    `${data.ownedUpgrades.slice().sort().join(',')}|${data.unlockedAchievements.slice().sort().join(',')}|${visitsStr}`;
   let hash = 2166136261;
   for (let i = 0; i < payload.length; i++) {
     hash ^= payload.charCodeAt(i);
@@ -82,7 +100,10 @@ export function createDefaultSave(): SaveDataV1 {
     radioChannel: 'rain_night',
     bistroTheme: 'warm_alley',
     language: 'vi',
-    manualRecipeMode: false
+    manualRecipeMode: false,
+    alleyFeastActiveNight: 0,
+    talkLog: {},
+    diary: []
   };
   return {
     ...base,
@@ -109,7 +130,7 @@ export function sanitizeSaveData(raw: unknown): SaveDataV1 {
 
   const coins = sanitizeInt(obj['coins'], def.coins, 0, 9_999_999);
   const xp = sanitizeInt(obj['xp'], def.xp, 0, 9_999_999);
-  const level = Math.min(50, Math.max(1, computeLevelFromXp(xp)));
+  const level = Math.min(15, Math.max(1, computeLevelFromXp(xp)));
   const nightNumber = sanitizeInt(obj['nightNumber'], def.nightNumber, 1, 99_999);
   const totalServed = sanitizeInt(obj['totalServed'], def.totalServed, 0, 9_999_999);
   const perfectServed = Math.min(
@@ -157,7 +178,7 @@ export function sanitizeSaveData(raw: unknown): SaveDataV1 {
     const rawPerf = obj['customerPerfects'] as Record<string, unknown>;
     for (const cid of VALID_CUSTOMER_IDS) {
       if (cid in rawPerf) {
-        const cap = customerVisits[cid] ?? 999_999;
+        const cap = customerVisits[cid] ?? 0;
         customerPerfects[cid] = Math.min(cap, sanitizeInt(rawPerf[cid], 0, 0, 999_999));
       }
     }
@@ -199,6 +220,19 @@ export function sanitizeSaveData(raw: unknown): SaveDataV1 {
   const rawLang = obj['language'];
   const language: LanguageId = rawLang === 'en' ? 'en' : 'vi';
   const manualRecipeMode = typeof obj['manualRecipeMode'] === 'boolean' ? obj['manualRecipeMode'] : false;
+  const alleyFeastActiveNight = sanitizeInt(obj['alleyFeastActiveNight'], 0, 0, 99_999);
+
+  const talkLog: Record<string, string> = {};
+  if (obj['talkLog'] && typeof obj['talkLog'] === 'object') {
+    const rawTalks = obj['talkLog'] as Record<string, unknown>;
+    for (const cid of VALID_CUSTOMER_IDS) {
+      const picks = rawTalks[cid];
+      if (typeof picks === 'string' && picks.length > 0 && isValidTalkLog(cid, picks)) {
+        talkLog[cid] = picks;
+      }
+    }
+  }
+  const diary = sanitizeDiary(obj['diary']);
 
   const cleanBase: Omit<SaveDataV1, 'checksum'> = {
     version: 1,
@@ -235,7 +269,10 @@ export function sanitizeSaveData(raw: unknown): SaveDataV1 {
     radioChannel,
     bistroTheme,
     language,
-    manualRecipeMode
+    manualRecipeMode,
+    alleyFeastActiveNight,
+    talkLog,
+    diary
   };
 
   return {
@@ -305,8 +342,9 @@ export function verifySaveJsonString(jsonStr: string | null): SaveDataV1 | null 
       };
       const storedSum = rec['checksum'] >>> 0;
       const expected = computeSaveChecksum(candidateBase);
+      const expectedV14 = computeV14SaveChecksum(candidateBase);
       const expectedLegacy = computeLegacySaveChecksum(candidateBase);
-      if (storedSum !== expected && storedSum !== expectedLegacy) {
+      if (storedSum !== expected && storedSum !== expectedV14 && storedSum !== expectedLegacy) {
         return null;
       }
     } else {
@@ -333,7 +371,7 @@ export function importSaveCode(code: string): SaveDataV1 | null {
   const trimmed = code.trim();
   if (!trimmed.startsWith(SAVE_CODE_PREFIX)) return null;
   const payload = trimmed.slice(SAVE_CODE_PREFIX.length).replace(/\s+/g, '');
-  if (!payload) return null;
+  if (!payload || payload.length > 32768) return null;
   const jsonStr = decodeBase64ToUtf8(payload);
   return verifySaveJsonString(jsonStr);
 }
@@ -349,12 +387,17 @@ export function detectRecommendedDevicePreset(): {
     return { perfPreset: 'balanced', fpsCap: 60, dprCap: 1.5, shadows3d: true, weatherFx: true };
   }
   const cores = typeof navigator.hardwareConcurrency === 'number' ? navigator.hardwareConcurrency : 4;
-  const mem = (navigator as unknown as { deviceMemory?: number }).deviceMemory ?? 8;
-  const isTouch = (navigator.maxTouchPoints ?? 0) > 0 && Math.min(window.innerWidth, window.innerHeight) <= 900;
-  if (cores <= 2 || mem <= 2 || (isTouch && (cores <= 4 || mem <= 4))) {
+  const rawMem = (navigator as unknown as { deviceMemory?: number }).deviceMemory;
+  const mem = typeof rawMem === 'number' && Number.isFinite(rawMem) ? rawMem : 8;
+  const hasCoarseMatch =
+    typeof window.matchMedia === 'function' ? window.matchMedia('(pointer: coarse)').matches : false;
+  const isCoarseTouch =
+    hasCoarseMatch ||
+    ((navigator.maxTouchPoints ?? 0) > 0 && Math.min(window.innerWidth, window.innerHeight) <= 760);
+  if (cores <= 2 || mem <= 2 || (isCoarseTouch && typeof rawMem === 'number' && rawMem <= 4 && cores <= 4)) {
     return { perfPreset: 'low', fpsCap: 30, dprCap: 1, shadows3d: false, weatherFx: false };
   }
-  if (isTouch) {
+  if (isCoarseTouch) {
     return { perfPreset: 'balanced', fpsCap: 60, dprCap: 1, shadows3d: true, weatherFx: true };
   }
   return { perfPreset: 'balanced', fpsCap: 60, dprCap: 1.5, shadows3d: true, weatherFx: true };
@@ -392,7 +435,7 @@ export class SaveManager {
 
   public load(): SaveDataV1 {
     if (!this.storage) {
-      return createDefaultSave();
+      return sanitizeSaveData({ ...createDefaultSave(), ...detectRecommendedDevicePreset() });
     }
     const rawMain = this.safeGetItem(SAVE_STORAGE_KEY);
     const primary = this.tryParseAndVerify(rawMain);
@@ -406,10 +449,7 @@ export class SaveManager {
       return backup;
     }
     const base = createDefaultSave();
-    const fresh =
-      rawMain === null && rawBackup === null
-        ? sanitizeSaveData({ ...base, ...detectRecommendedDevicePreset() })
-        : base;
+    const fresh = sanitizeSaveData({ ...base, ...detectRecommendedDevicePreset() });
     this.save(fresh);
     return fresh;
   }
@@ -429,7 +469,7 @@ export class SaveManager {
   }
 
   public reset(): SaveDataV1 {
-    const fresh = createDefaultSave();
+    const fresh = sanitizeSaveData({ ...createDefaultSave(), ...detectRecommendedDevicePreset() });
     if (this.storage) {
       try {
         this.storage.removeItem(SAVE_STORAGE_KEY);

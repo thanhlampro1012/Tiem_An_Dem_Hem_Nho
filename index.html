@@ -3,267 +3,268 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#0b1222" />
+  <meta name="theme-color" content="#0a3b3e" />
+  <meta name="description" content="Bạn mở một quán ăn đêm trong hẻm. Nấu vài món, nghe khách quen kể chuyện, rồi viết nhật ký trước khi đi ngủ." />
   <link rel="icon" type="image/png" href="./assets/icons/icon-192.png" />
   <link rel="apple-touch-icon" href="./assets/icons/icon-192.png" />
   <link rel="manifest" href="./manifest.webmanifest" />
-  <title>Tiệm Ăn Đêm Hẻm Nhỏ — Midnight Alley Bistro 3D</title>
+  <title>Tiệm Ăn Đêm Hẻm Nhỏ</title>
 </head>
 <body>
   <div id="app-shell">
-    <!-- Sân khấu quán ăn đêm 3D toàn màn hình -->
-    <main id="bistro-3d-viewport" aria-label="Sân khấu quán ăn đêm 3D hẻm nhỏ"></main>
-    <div class="cinema-vignette" aria-hidden="true"></div>
-    <div id="world-overlay-layer" aria-live="polite"></div>
+    <main id="bistro-3d-viewport" aria-label="Quán ăn đêm trong hẻm"></main>
+    <div id="world-overlay-layer"></div>
     <div id="fps-crosshair" aria-hidden="true"></div>
-    <div id="fps-reticle-prompt" aria-live="polite"></div>
+    <div id="fps-reticle-prompt" aria-hidden="true"></div>
 
-    <!-- Thanh HUD tối giản 2 góc trên -->
-    <div class="hud-top-stack">
-      <div class="top-hud-row">
-        <div class="hud-ledger" aria-label="Thông số ca đêm">
-          <span class="ledger-item">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
-            <span id="hud-night-clock">Đêm 1 · 17:30</span>
-          </span>
-          <span class="ledger-divider" aria-hidden="true"></span>
-          <span class="ledger-item">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M9.5 9.5h4a1.5 1.5 0 0 1 0 3h-3a1.5 1.5 0 0 0 0 3h4"/></svg>
-            <span id="hud-coins">60 Xu</span>
-          </span>
-          <span class="ledger-divider" aria-hidden="true"></span>
-          <span class="ledger-item">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polygon points="12 2 15 9 22 9.5 16.5 14 18.2 21 12 17.2 5.8 21 7.5 14 2 9.5 9 9 12 2"/></svg>
-            <span id="hud-level">Cấp 1 (0/45 XP)</span>
-          </span>
+    <header class="hud-top">
+      <div class="hud-corner">
+        <div class="cal-leaf">
+          <span class="cal-night" id="hud-night-clock">Đêm 1</span>
+          <span class="cal-time" id="hud-time">17:30</span>
+        </div>
+        <div class="cash">
+          <span class="cash-money" id="hud-coins">60k</span>
+          <span class="cash-skill"><span id="hud-level">Tay nghề bậc 1</span><i class="skill-track" aria-hidden="true"><i id="hud-level-bar"></i></i></span>
+          <span class="cash-streak" id="hud-streak"></span>
           <span class="fps-badge" id="fps-hud-badge">60 FPS</span>
         </div>
+      </div>
+      <div class="hud-actions">
+        <button type="button" class="hud-btn plate" id="btn-open-shop">Sổ quán</button>
+        <details id="game-menu">
+          <summary class="hud-btn plate"><span id="menu-label">Khác</span></summary>
+          <div class="menu-panel">
+            <button type="button" class="hud-btn" id="btn-open-guide">Cách chơi</button>
+            <button type="button" class="hud-btn" id="btn-toggle-cam-view">Đứng vào bếp</button>
+            <button type="button" class="hud-btn" id="btn-lock-mouse">Khóa chuột để nhìn quanh</button>
+            <button type="button" class="hud-btn" id="btn-reset-cam">Về góc nhìn ban đầu</button>
+            <button type="button" class="hud-btn" id="btn-photo-mode">Chụp hình</button>
+            <button type="button" class="hud-btn" id="btn-ambience-toggle">Mưa và nhạc: Bật</button>
+            <button type="button" class="hud-btn" id="btn-audio-toggle">Âm thanh: Bật</button>
+            <button type="button" class="hud-btn" id="btn-sandbox-toggle">Thử đủ bốn bếp</button>
+            <button type="button" class="hud-btn hidden" id="btn-end-endless">Đóng cửa, đi ngủ</button>
+            <button type="button" class="hud-btn" id="btn-open-settings">Cài đặt</button>
+          </div>
+        </details>
+      </div>
+      <div id="order-tickets-rail" class="order-line" role="group" aria-label="Phiếu đang chờ"></div>
+    </header>
 
-        <div class="hud-actions">
-          <button type="button" class="hud-btn" id="btn-lock-mouse" title="Khóa chuột xoay nhìn 360° như game FPS (phím C)" aria-label="Bật tắt khóa chuột FPS (phím C)">Khóa chuột</button>
-          <button type="button" class="hud-btn" id="btn-toggle-cam-view" title="Chuyển góc nhìn Nhập Vai / Toàn Cảnh (phím V)" aria-label="Chuyển góc nhìn 3D (phím V)">Nhập Vai</button>
-          <button type="button" class="hud-btn" id="btn-open-guide" aria-label="Sổ tay và nhiệm vụ (H)">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg>
-            <span>Sổ tay</span>
-          </button>
-          <details id="game-menu">
-            <summary class="hud-btn">Menu</summary>
-            <div class="menu-panel">
-              <button type="button" class="hud-btn" id="btn-open-shop" aria-label="Tiệm và cài đặt (phím B)">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12.2 2h-.4a2 2 0 0 0-2 2v.2a2 2 0 0 1-1 1.7l-.4.2a2 2 0 0 1-2 0l-.1-.1a2 2 0 0 0-2.8.7l-.2.4a2 2 0 0 0 .7 2.7l.2.1a2 2 0 0 1 1 1.8v.4a2 2 0 0 1-1 1.7l-.2.1a2 2 0 0 0-.7 2.8l.2.3a2 2 0 0 0 2.7.8l.2-.1a2 2 0 0 1 2 0l.4.2a2 2 0 0 1 1 1.8v.1a2 2 0 0 0 2 2h.4a2 2 0 0 0 2-2v-.1a2 2 0 0 1 1-1.8l.4-.2a2 2 0 0 1 2 0l.2.1a2 2 0 0 0 2.7-.8l.2-.3a2 2 0 0 0-.7-2.8l-.2-.1a2 2 0 0 1-1-1.7v-.4a2 2 0 0 1 1-1.8l.2-.1a2 2 0 0 0 .7-2.7l-.2-.4a2 2 0 0 0-2.8-.7l-.1.1a2 2 0 0 1-2 0l-.4-.2a2 2 0 0 1-1-1.7V4a2 2 0 0 0-2-2Z"/><circle cx="12" cy="12" r="3"/></svg>
-                <span>Quán & Cài đặt</span>
-              </button>
-              <button type="button" class="hud-btn" id="btn-ambience-toggle" aria-label="Bật tắt tiếng Mưa và Lo-Fi">Mưa: Bật</button>
-              <button type="button" class="hud-btn" id="btn-audio-toggle" aria-label="Bật tắt âm thanh ASMR (phím M)">ASMR: Bật</button>
-              <button type="button" class="hud-btn" id="btn-sandbox-toggle" aria-label="Bật chế độ thử đủ 4 trạm">Thử 4 Trạm</button>
-              <button type="button" class="hud-btn hidden" id="btn-end-endless" aria-label="Chốt kỷ lục Thâu Đêm Vô Tận">Chốt ca vô tận</button>
-              <button type="button" class="hud-btn" id="btn-photo-mode" title="Ẩn giao diện ngắm cảnh & chụp ảnh PNG (phím P)" aria-label="Chế độ chụp ảnh quán đêm (phím P)">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2Z"/><circle cx="12" cy="13" r="4"/></svg>
-              </button>
-              <button type="button" class="hud-btn" id="btn-reset-cam" title="Đặt lại góc nhìn 3D" aria-label="Đặt lại góc nhìn camera 3D">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
-              </button>
-            </div>
-          </details>
-        </div>
-      </div>
-      <div id="order-tickets-rail" class="order-tickets-rail" aria-live="polite" aria-label="Phiếu gọi món đang chờ"></div>
-      <div id="hud-night-event-badge" class="night-event-badge" aria-live="polite"></div>
-      <div id="onboarding-guide-pill" class="onboarding-pill hidden" role="status" aria-live="polite">
-        <span id="onboarding-step-text">Bước 1/3: Nhìn vào bếp Mì và nhấn E / chạm nút bên phải để nấu.</span>
-        <button type="button" class="onboarding-close-btn" id="btn-dismiss-onboarding" aria-label="Ẩn gợi ý">×</button>
-      </div>
-      <div class="welcome-sound-pill" id="welcome-sound-pill">
-        <span class="keyboard-help">Click phiếu đơn/bếp để tự đi nấu · Đi sát bàn tự giao &amp; dọn · Kéo chuột xoay góc · V đổi Nhập Vai</span>
-        <span class="touch-help">Chạm phiếu đơn/bếp để nấu · Đi sát bàn tự giao &amp; dọn · V/nút đổi góc</span>
-      </div>
-    </div>
-    <div id="quick-recipe-strip" class="quick-recipe-strip hidden" aria-label="Chọn nhanh phiếu đang chờ"></div>
-
-    <!-- Thanh điều khiển nổi dưới cùng -->
-    <footer class="bottom-hud">
-      <div id="touch-joystick-zone" class="joystick-zone" role="application" aria-label="Cần điều khiển di chuyển đầu bếp 3D">
+    <footer class="hud-bottom">
+      <div id="touch-joystick-zone" class="joystick-zone" role="application" aria-label="Cần đi lại">
         <div id="touch-joystick-knob" class="joystick-knob"></div>
       </div>
       <div class="action-dock">
-        <div class="active-controls-row">
-          <button type="button" class="dash-action-btn" id="btn-dash" aria-label="Lướt nhanh (phím Shift)">Lướt</button>
-          <button type="button" class="action-primary-btn" id="btn-action-primary" hidden>Tới gần bếp/bàn</button>
-        </div>
-        <div class="station-tools">
-          <button type="button" class="hud-btn" id="btn-recipe" hidden>Chọn món</button>
-          <div id="quick-station-bar" class="quick-station-bar" aria-label="Đến bếp"></div>
+        <div id="customer-whisper-bar" class="subtitle" aria-live="polite"></div>
+        <div id="onboarding-guide-pill" class="onboard-line hidden" role="status" aria-live="polite">
+          <span id="onboarding-step-text"></span>
+          <button type="button" class="text-btn" id="btn-dismiss-onboarding">Tự biết rồi</button>
         </div>
         <div class="held-row" id="held-row" hidden>
-          <div id="held-dishes-list">Trên tay: Trống (0/2)</div>
-          <button type="button" class="hud-btn" id="btn-deliver">Giao món</button>
-          <button type="button" class="toss-dish-btn" id="btn-toss-dish" disabled aria-label="Bỏ 1 món trên tay (phím X)">Bỏ món</button>
+          <div id="held-dishes-list" class="held-list"></div>
+          <button type="button" class="hud-btn plate" id="btn-deliver">Mang ra bàn</button>
+          <button type="button" class="toss-dish-btn" id="btn-toss-dish" disabled>Bỏ món</button>
         </div>
+        <div class="main-row">
+          <button type="button" class="dash-action-btn" id="btn-dash">Chạy</button>
+          <button type="button" class="action-primary-btn" id="btn-action-primary" hidden></button>
+          <button type="button" class="hud-btn plate" id="btn-recipe" hidden>Tự chọn món</button>
+        </div>
+        <div id="quick-station-bar" class="station-plates" role="group" aria-label="Đi tới bếp"></div>
       </div>
     </footer>
+
+    <div id="counter-prep-bar" class="hidden" role="region" aria-label="Đang nấu">
+      <div class="counter-prep-head">
+        <div class="counter-prep-title" id="counter-prep-title"></div>
+        <button type="button" class="text-btn" id="btn-counter-exit">Rời bếp</button>
+      </div>
+      <div class="counter-prep-hint" id="counter-prep-hint"></div>
+      <div class="counter-heat-track" id="counter-heat-track">
+        <div class="counter-heat-golden" id="counter-heat-golden" style="left:68%;width:20%;"></div>
+        <div class="counter-heat-fill" id="counter-heat-fill" style="width:0%;"></div>
+      </div>
+      <div class="counter-prep-actions">
+        <button type="button" class="hud-btn plate" id="btn-counter-recipe" hidden>Tự chọn món</button>
+        <button type="button" class="counter-step-btn" id="btn-counter-step"></button>
+      </div>
+    </div>
+
+    <div id="photo-mode-bar" class="photo-mode-bar" role="region" aria-label="Chụp hình">
+      <button type="button" class="hud-btn plate" id="btn-snap-photo">Lưu hình</button>
+      <button type="button" class="hud-btn plate" id="btn-exit-photo">Thôi</button>
+    </div>
   </div>
 
-  <!-- Modal Cửa Hàng 3D, Tối Ưu Máy Yếu, Thành Tựu & Sổ Ký Ức -->
-  <div id="shop-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Quán 3D và Cài Đặt Tối Ưu Máy Yếu">
-    <div class="modal-box">
+  <!-- Ngồi nói chuyện với khách -->
+  <section id="talk-panel" class="talk hidden" role="dialog" aria-modal="true" aria-labelledby="talk-name">
+    <div class="talk-inner">
+      <p class="talk-name" id="talk-name"></p>
+      <div id="talk-lines" class="talk-lines" aria-live="polite"></div>
+      <div id="talk-picks" class="talk-picks"></div>
+      <div class="talk-foot">
+        <button type="button" class="talk-next" id="btn-talk-next">Nghe tiếp</button>
+        <button type="button" class="text-btn" id="btn-talk-leave">Để lần sau</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Cửa cuốn: mở đầu và kết thúc mỗi đêm -->
+  <section id="shutter" class="shutter" role="region" aria-labelledby="shutter-title">
+    <div class="shutter-curtain" id="shutter-curtain">
+      <p class="shutter-stencil" aria-hidden="true">KHOAN CẮT<br />BÊ TÔNG</p>
+      <h1 class="shutter-name" id="shutter-title">Tiệm Ăn Đêm<br />Hẻm Nhỏ</h1>
+      <div class="shutter-note" id="shutter-note">
+        <p class="note-night" id="shutter-night">Đêm 1</p>
+        <p class="note-line" id="shutter-weather"></p>
+        <p class="note-line" id="hud-night-event-badge"></p>
+      </div>
+      <div class="shutter-foot">
+        <button type="button" class="shutter-btn" id="btn-shutter">Kéo cửa lên</button>
+        <p class="shutter-hint" id="shutter-hint">Kéo lên, hoặc bấm Enter</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Sổ quán -->
+  <div id="shop-modal" class="modal-backdrop tab-diary hidden" role="dialog" aria-modal="true" aria-labelledby="shop-modal-title">
+    <div class="book">
       <div class="modal-head">
-        <h3 class="modal-title">Tiệm và cài đặt</h3>
-        <button type="button" class="hud-btn" id="btn-close-shop" aria-label="Đóng bảng">Đóng</button>
+        <h2 class="modal-title" id="shop-modal-title">Sổ quán</h2>
+        <button type="button" class="paper-btn" id="btn-close-shop">Đóng</button>
       </div>
-
-      <h4 class="section-heading" style="margin-top:0;">Hiệu Năng Máy Yếu &amp; Trải Nghiệm</h4>
-      <div class="settings-panel">
-        <div class="preset-row">
-          <button type="button" class="preset-btn" id="btn-preset-high">Đẹp (60 FPS)</button>
-          <button type="button" class="preset-btn" id="btn-preset-balanced">Cân bằng (60 FPS)</button>
-          <button type="button" class="preset-btn" id="btn-preset-low">Tiết kiệm pin (30 FPS)</button>
-        </div>
-        <div class="settings-grid">
-          <button type="button" class="hud-btn" id="btn-toggle-zen">Thư Giãn (Zen): Tắt</button>
-          <button type="button" class="hud-btn" id="btn-toggle-chef-mode">Đầu bếp thật: Tắt (Tự chọn)</button>
-          <button type="button" class="hud-btn" id="btn-cycle-radio">Radio: Mưa Khuya</button>
-          <button type="button" class="hud-btn" id="btn-cycle-theme">Chủ đề: Hẻm Ấm</button>
-          <button type="button" class="hud-btn" id="btn-toggle-lang">Ngôn ngữ: VI</button>
-          <button type="button" class="hud-btn" id="btn-toggle-endless">Thâu đêm vô tận: Tắt</button>
-        </div>
-        <details class="advanced-perf-details">
-          <summary>Tinh chỉnh hiệu năng nâng cao (FPS, Độ nét, Bóng, Mưa)</summary>
-          <div class="settings-grid">
-            <button type="button" class="hud-btn" id="btn-toggle-fps">FPS: 60 FPS</button>
-            <button type="button" class="hud-btn" id="btn-toggle-dpr">Độ nét 3D: 1.5x</button>
-            <button type="button" class="hud-btn" id="btn-toggle-shadows">Bóng đổ 3D: Bật</button>
-            <button type="button" class="hud-btn" id="btn-toggle-weather">Mưa &amp; Khói 3D: Bật</button>
-            <button type="button" class="hud-btn" id="btn-toggle-fps-hud">Hiện FPS: Tắt</button>
-          </div>
-        </details>
-        <div class="settings-row">
-          <label for="slider-sfx-vol">Âm lượng bếp ASMR: <strong id="val-sfx-vol">100%</strong></label>
-          <div class="settings-slider-wrap">
-            <input type="range" id="slider-sfx-vol" class="settings-slider" min="0" max="100" step="5" value="100" />
-          </div>
-        </div>
-        <div class="settings-row">
-          <label for="slider-amb-vol">Tiếng mưa &amp; Lo-Fi: <strong id="val-amb-vol">100%</strong></label>
-          <div class="settings-slider-wrap">
-            <input type="range" id="slider-amb-vol" class="settings-slider" min="0" max="100" step="5" value="100" />
-          </div>
-        </div>
-        <div class="settings-row">
-          <input type="text" id="input-save-code" class="save-code-input" placeholder="Dán mã lưu MAB1:... để chuyển máy" aria-label="Ô nhập hoặc sao chép mã lưu tiến trình" />
-          <button type="button" class="hud-btn" id="btn-export-save">Xuất mã</button>
-          <button type="button" class="hud-btn" id="btn-import-save">Nhập mã</button>
-        </div>
+      <div class="book-tabs" role="tablist" aria-label="Các phần trong sổ">
+        <button type="button" role="tab" aria-selected="true" aria-controls="shop-sec-diary" class="book-tab active" id="shop-nav-diary">Nhật ký</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="shop-sec-memories" class="book-tab" id="shop-nav-memories">Khách quen</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="shop-sec-upgrades" class="book-tab" id="shop-nav-upgrades">Sắm đồ</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="shop-sec-catalog" class="book-tab" id="shop-nav-catalog">Thực đơn</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="shop-sec-ach" class="book-tab" id="shop-nav-ach">Đã làm được</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="shop-sec-perf" class="book-tab" id="shop-nav-perf">Cài đặt</button>
       </div>
+      <div class="book-page" id="book-page">
+        <section class="shop-tab-section" id="shop-sec-diary" role="tabpanel" aria-labelledby="shop-nav-diary">
+          <h3 class="sr-only" id="shop-diary-heading">Nhật ký</h3>
+          <div id="diary-pages"></div>
+        </section>
 
-      <h4 class="section-heading" id="shop-upgrades-heading">Nâng Cấp Không Gian 3D &amp; Thiết Bị Bếp</h4>
-      <div id="shop-upgrades-list"></div>
-      <div id="helper-upgrade-box"></div>
-      <div id="feast-sink-box"></div>
+        <section class="shop-tab-section" id="shop-sec-memories" role="tabpanel" aria-labelledby="shop-nav-memories">
+          <h3 class="sr-only" id="shop-memories-heading">Khách quen</h3>
+          <div id="customer-memories-list"></div>
+        </section>
 
-      <details id="menu-catalog-details" class="menu-catalog-details">
-        <summary class="section-heading menu-catalog-summary" id="menu-catalog-heading">Sổ Thực Đơn 4 Trạm (55 ảnh nguyên liệu)</summary>
-        <div id="menu-catalog-list"></div>
-      </details>
+        <section class="shop-tab-section" id="shop-sec-upgrades" role="tabpanel" aria-labelledby="shop-nav-upgrades">
+          <h3 class="sr-only" id="shop-upgrades-heading">Sắm đồ cho quán</h3>
+          <div id="shop-upgrades-list"></div>
+          <div id="helper-upgrade-box"></div>
+          <div id="feast-sink-box"></div>
+        </section>
 
-      <h4 class="section-heading" id="achievements-heading">Thành Tựu Hẻm Nhỏ</h4>
-      <div id="achievements-list" class="achievements-grid"></div>
+        <section class="shop-tab-section" id="shop-sec-catalog" role="tabpanel" aria-labelledby="shop-nav-catalog">
+          <h3 class="sr-only" id="menu-catalog-heading">Thực đơn</h3>
+          <div id="menu-catalog-list"></div>
+        </section>
 
-      <h4 class="section-heading">Sổ Ký Ức Khách Quen Hẻm Nhỏ</h4>
-      <div id="customer-memories-list"></div>
+        <section class="shop-tab-section" id="shop-sec-ach" role="tabpanel" aria-labelledby="shop-nav-ach">
+          <h3 class="sr-only" id="achievements-heading">Đã làm được</h3>
+          <div id="achievements-list"></div>
+        </section>
 
-      <div class="danger-reset-row">
-        <button type="button" class="secondary-action-btn" id="btn-reset-save">Đặt Lại Tiến Trình Quán</button>
+        <section class="shop-tab-section" id="shop-sec-perf" role="tabpanel" aria-labelledby="shop-nav-perf">
+          <h3 class="page-heading" id="shop-play-heading">Cách chơi</h3>
+          <div class="settings-list">
+            <button type="button" class="paper-btn" id="btn-toggle-zen">Thong thả: Tắt</button>
+            <button type="button" class="paper-btn" id="btn-toggle-chef-mode">Tự nhớ công thức: Tắt</button>
+            <button type="button" class="paper-btn" id="btn-toggle-endless">Bán tới sáng: Tắt</button>
+            <button type="button" class="paper-btn" id="btn-toggle-lang">Tiếng Việt</button>
+          </div>
+          <h3 class="page-heading" id="shop-sound-heading">Âm thanh</h3>
+          <div class="settings-list">
+            <button type="button" class="paper-btn" id="btn-cycle-radio">Nhạc: Mưa khuya</button>
+          </div>
+          <label class="slider-row" for="slider-sfx-vol"><span id="lbl-sfx-vol">Tiếng bếp</span><input type="range" id="slider-sfx-vol" class="settings-slider" min="0" max="100" step="5" value="100" /><output id="val-sfx-vol">100</output></label>
+          <label class="slider-row" for="slider-amb-vol"><span id="lbl-amb-vol">Mưa và nhạc</span><input type="range" id="slider-amb-vol" class="settings-slider" min="0" max="100" step="5" value="100" /><output id="val-amb-vol">100</output></label>
+          <h3 class="page-heading" id="shop-perf-heading">Hình ảnh</h3>
+          <div class="settings-list">
+            <button type="button" class="paper-btn preset-btn" id="btn-preset-high">Đẹp nhất</button>
+            <button type="button" class="paper-btn preset-btn" id="btn-preset-balanced">Vừa phải</button>
+            <button type="button" class="paper-btn preset-btn" id="btn-preset-low">Máy yếu, đỡ pin</button>
+            <button type="button" class="paper-btn" id="btn-cycle-theme">Màu đèn: Vàng ấm</button>
+          </div>
+          <details class="fine-tune">
+            <summary id="shop-advanced-perf-summary">Chỉnh từng thứ</summary>
+            <div class="settings-list">
+              <button type="button" class="paper-btn" id="btn-toggle-fps">Tối đa 60 FPS</button>
+              <button type="button" class="paper-btn" id="btn-toggle-dpr">Độ nét: 1.5x</button>
+              <button type="button" class="paper-btn" id="btn-toggle-shadows">Bóng đổ: Bật</button>
+              <button type="button" class="paper-btn" id="btn-toggle-weather">Mưa và khói: Bật</button>
+              <button type="button" class="paper-btn" id="btn-toggle-fps-hud">Hiện số FPS: Tắt</button>
+            </div>
+          </details>
+          <h3 class="page-heading" id="shop-save-heading">Mang quán sang máy khác</h3>
+          <div class="save-row">
+            <input type="text" id="input-save-code" class="save-code-input" autocomplete="off" spellcheck="false" aria-labelledby="shop-save-heading" />
+            <button type="button" class="paper-btn" id="btn-export-save">Lấy mã</button>
+            <button type="button" class="paper-btn" id="btn-import-save">Dùng mã này</button>
+          </div>
+          <button type="button" class="secondary-action-btn" id="btn-reset-save">Xóa hết, mở quán lại từ đầu</button>
+        </section>
       </div>
     </div>
   </div>
 
   <dialog id="recipe-picker" aria-labelledby="recipe-title">
-    <form method="dialog">
-      <div class="modal-head">
-        <h3 id="recipe-title">Chọn món</h3>
-        <button class="hud-btn">Đóng</button>
-      </div>
+    <form method="dialog" class="modal-head">
+      <h2 class="modal-title" id="recipe-title">Nấu món gì?</h2>
+      <button class="paper-btn" id="btn-recipe-close">Đóng</button>
     </form>
-    <label>Phiếu món hoặc món gợi ý<select id="recipe-tickets"></select></label>
+    <label class="recipe-select" for="recipe-tickets"><span id="recipe-tickets-label">Phiếu đang chờ</span><select id="recipe-tickets"></select></label>
     <div id="recipe-fields"></div>
-    <button type="button" class="action-primary-btn ready" id="recipe-start">Bắt đầu làm</button>
+    <button type="button" class="serve-customer-btn" id="recipe-start">Nấu</button>
   </dialog>
-  <!-- Modal Hướng Dẫn Nhanh -->
-  <div id="guide-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Hướng Dẫn Chơi Bản 3D">
-    <div class="modal-box">
+
+  <!-- Cách chơi -->
+  <div id="guide-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="guide-modal-title">
+    <div class="book">
       <div class="modal-head">
-        <h3 class="modal-title">Sổ tay chủ quán</h3>
-        <button type="button" class="hud-btn" id="btn-close-guide" aria-label="Đóng hướng dẫn">Đóng</button>
+        <h2 class="modal-title" id="guide-modal-title">Cách chơi</h2>
+        <button type="button" class="paper-btn" id="btn-close-guide">Đóng</button>
       </div>
-      <div class="guide-card">
-        <strong>Việc đêm nay</strong>
-        <div class="night-quests-bar" id="night-quests-bar" aria-label="Nhiệm vụ ca đêm"></div>
-      </div>
-      <div class="guide-grid">
-        <div class="guide-card">
-          <strong>1. Đến bếp nhanh</strong>
-          <span class="keyboard-help">Click phiếu đơn bên trái, click thẳng vào bếp, hoặc dùng WASD / kéo chuột trái để xoay góc.</span>
-          <span class="touch-help">Chạm phiếu đơn bên trái, chạm thẳng vào bếp hoặc kéo cần điều khiển.</span>
-          Nhấn nút <em>Nhập Vai</em> (phím V) nếu muốn vào góc nhìn thứ nhất.
+      <div class="book-page">
+        <h3 class="page-heading" id="guide-quests-heading">Việc đêm nay</h3>
+        <ul id="night-quests-bar" class="todo"></ul>
+        <ol class="guide-steps">
+          <li id="guide-1"></li>
+          <li id="guide-2"></li>
+          <li id="guide-3"></li>
+          <li id="guide-4"></li>
+          <li id="guide-5"></li>
+        </ol>
+        <div class="keyboard-help">
+          <h3 class="page-heading" id="guide-shortcuts-title">Phím tắt</h3>
+          <dl id="guide-shortcuts" class="keys"></dl>
         </div>
-        <div class="guide-card">
-          <strong>2. Nấu mượt 1 chạm</strong>
-          Chạm vào bếp Mì/Nước để tự chạy đủ 3 bước (bấm thêm nếu muốn tua nhanh). Bếp Nướng lật ở 20–71% rồi chờ chuông vàng giòn để gắp!
-        </div>
-        <div class="guide-card">
-          <strong>3. Tự giao &amp; tự dọn</strong>
-          Cầm món đi sát bàn là tự đặt món, đi ngang bàn trống sau khi khách ăn là tự thu xu &amp; dọn. Ngồi quầy bar còn được giao thẳng món nóng!
-        </div>
-        <div class="guide-card">
-          <strong>4. Thong thả nấu ăn</strong>
-          Vào Menu, chọn Tiệm và cài đặt rồi bật chế độ Thư giãn để khách có thể đợi lâu hơn.
-        </div>
-      </div>
-      <div class="guide-card keyboard-help" style="margin-bottom:14px;">
-        <strong>Phím tắt nhanh trên máy tính</strong>
-        <code>WASD</code>: Đi lại · <code>Click phiếu / bếp / E / Space</code>: Tự đi &amp; nấu 1 chạm · <code>Kéo chuột trái</code>: Xoay góc nhìn · <code>G</code>: Chọn nguyên liệu · <code>Shift</code>: Lướt · <code>V</code>: Toàn Cảnh / Nhập Vai · <code>C</code>: Khóa chuột FPS · <code>P</code>: Chụp Ảnh · <code>B</code>: Tiệm &amp; Cài đặt · <code>H</code>: Sổ tay · <code>M</code>: ASMR · <code>Esc</code>: Thoát.
-      </div>
-      <div style="text-align:center;">
-        <button type="button" class="serve-customer-btn" id="btn-guide-start">Về quán</button>
+        <button type="button" class="serve-customer-btn" id="btn-guide-start">Hiểu rồi, vô bếp</button>
       </div>
     </div>
   </div>
 
-  <!-- Modal Tổng Kết Ca Đêm -->
-  <div id="shift-summary-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Tổng Kết Ca Đêm">
-    <div class="modal-box" style="text-align:center;">
-      <h3 class="modal-title" style="margin-bottom:8px;">Khép Cửa Quán Đêm Mưa</h3>
-      <p id="shift-summary-text" style="line-height:1.55;color:var(--ink-muted);margin:0;"></p>
-      <div id="shift-stats-grid" class="shift-stats-grid"></div>
-      <div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:16px;">
-        <button type="button" class="hud-btn" id="btn-share-shift">Chia Sẻ Thành Tích</button>
-        <button type="button" class="hud-btn" id="btn-double-reward">Thưởng Nhân Đôi Ca Đêm</button>
-        <button type="button" class="serve-customer-btn" id="btn-next-night">Mở Cửa Ca Đêm Tiếp Theo</button>
+  <!-- Trang nhật ký cuối đêm -->
+  <div id="shift-summary-modal" class="modal-backdrop over-shutter hidden" role="dialog" aria-modal="true" aria-labelledby="shift-modal-title">
+    <div class="book diary-tonight">
+      <div class="book-page">
+        <h2 class="sr-only" id="shift-modal-title">Nhật ký của quán</h2>
+        <div id="shift-summary-text" class="diary-page"></div>
+        <label class="diary-note" id="diary-note-wrap" for="diary-note"><span id="lbl-diary-note">Viết thêm một câu cho đêm nay</span><input type="text" id="diary-note" maxlength="120" autocomplete="off" /></label>
+        <div class="diary-actions">
+          <button type="button" class="serve-customer-btn" id="btn-next-night">Đi ngủ</button>
+          <button type="button" class="paper-btn" id="btn-share-shift">Chép trang này</button>
+          <button type="button" class="paper-btn" id="btn-double-reward" hidden></button>
+        </div>
       </div>
     </div>
   </div>
 
-  <div id="counter-prep-bar" class="hidden" role="region" aria-label="Bảng chế biến cận cảnh quầy bếp">
-    <div class="counter-prep-head">
-      <div class="counter-prep-title" id="counter-prep-title">Bếp Mì · Cận Cảnh Quầy</div>
-      <button type="button" class="hud-btn" id="btn-counter-exit" aria-label="Thoát quầy bếp (phím Esc)">Thoát quầy</button>
-    </div>
-    <div class="counter-prep-hint" id="counter-prep-hint">Làm theo từng bước bên dưới.</div>
-    <div class="counter-heat-track" id="counter-heat-track">
-      <div class="counter-heat-golden" id="counter-heat-golden" style="left:68%;width:20%;"></div>
-      <div class="counter-heat-fill" id="counter-heat-fill" style="width:0%;"></div>
-    </div>
-    <div class="counter-prep-actions" id="counter-prep-steps">
-      <button type="button" class="hud-btn" id="btn-counter-recipe" hidden>Chọn món</button>
-      <button type="button" class="counter-step-btn" id="btn-counter-step">Tiếp tục</button>
-    </div>
-  </div>
-
-  <div id="photo-mode-bar" class="photo-mode-bar" role="region" aria-label="Thanh chụp ảnh quán đêm">
-    <button type="button" class="hud-btn" id="btn-snap-photo">Chụp Ảnh PNG</button>
-    <button type="button" class="hud-btn" id="btn-exit-photo">Thoát</button>
-  </div>
-  <div id="customer-whisper-bar" aria-live="polite"></div>
   <div id="toast-banner" role="status" aria-live="polite"></div>
   <script type="module" src="/src/main.ts"></script>
 </body>

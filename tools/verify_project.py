@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Trình kiểm định tự động toàn diện dự án Tiệm Ăn Đêm Hẻm Nhỏ 3D (Anti IDE Verification Suite v3.0):
-1. Kiểm tra cấu trúc tệp chuẩn Anti IDE (30 tệp, bao gồm Engine 3D Three.js) & tài liệu Master Prompts 5 Pha.
-2. Kiểm tra khớp 1-1 bộ 55 tệp .webp (< 3 MB) & xác minh toàn bộ 9 vật phẩm Decor 3D được nối vào BistroModels3D.ts.
+Trình kiểm định tự động toàn diện dự án Tiệm Ăn Đêm Hẻm Nhỏ 3D (Anti IDE Verification Suite v3.1):
+1. Kiểm tra cấu trúc tệp chuẩn Anti IDE (50 tệp, bao gồm Engine 3D Three.js) & tài liệu Master Prompts 5 Pha.
+2. Kiểm tra khớp 1-1 bộ 55 tệp .webp (< 3 MB) & xác minh toàn bộ 9 vật phẩm Decor 3D được nối vào KitchenAndProps3D.ts.
 3. Kiểm tra quy chuẩn TypeScript nghiêm ngặt (strict: true, 0 `any`, 0 `@ts-ignore`, khớp 100% DOM ID giữa HTML và TS).
 4. Kiểm tra chuẩn cảm ứng Mobile (`min-height: >=44px`), chế độ xoay ngang & CSS tối ưu máy yếu `.low-end-mode`.
 5. Kiểm tra cú pháp và chạy giả lập DOM thực tế trên bản `PLAY_NOW_MVP.html` 3D bằng Node.js `vm`
@@ -76,6 +76,15 @@ REQUIRED_FILES = [
     "tools/build_standalone_mvp.py",
     "tools/headless_gameplay_audit.mjs",
     "tools/recipe_service_audit.mjs",
+    "tools/engine3d_unit_audit.mjs",
+    "tools/story_audit.mjs",
+    "src/data/Conversations.ts",
+    "src/data/Diary.ts",
+    "src/data/DishNames.ts",
+    "src/ui/Shutter.ts",
+    "src/ui/TalkPanel.ts",
+    "src/engine3d/Keepsakes3D.ts",
+    "src/styles/fonts/fonts.css",
     "tools/verify_project.py",
 ]
 
@@ -97,7 +106,7 @@ def check_required_files() -> None:
     for p in expected_prompts:
         if p not in prompts_md:
             raise AssertionError(f"MASTER_PROMPTS_5_PHA_ANTI_IDE.md missing section: {p}")
-    print(f"[PASS] 1/7 Required files ({len(REQUIRED_FILES)} files, 3D Engine included) & Master Prompts verified.")
+    print(f"[PASS] 1/9 Required files ({len(REQUIRED_FILES)} files, 3D Engine included) & Master Prompts verified.")
 
 
 def check_55_webp_assets_and_3d_decor() -> None:
@@ -153,7 +162,7 @@ def check_55_webp_assets_and_3d_decor() -> None:
     total_mb = total_bytes / (1024 * 1024)
     if total_mb > 3.0:
         raise AssertionError(f"Web-First asset budget exceeded 3.0 MB: {total_mb:.2f} MB")
-    print(f"[PASS] 2/7 All 55 .webp assets ({total_mb:.2f} MB < 3.0 MB) & all 9/9 3D Decor models verified.")
+    print(f"[PASS] 2/9 All 55 .webp assets ({total_mb:.2f} MB < 3.0 MB) & all 9/9 3D Decor models verified.")
 
 
 def check_typescript_strict_and_dom_ids() -> None:
@@ -177,7 +186,7 @@ def check_typescript_strict_and_dom_ids() -> None:
     missing_dom_ids = referenced_ids - html_ids
     if missing_dom_ids:
         raise AssertionError(f"TypeScript references DOM IDs missing in index.html: {missing_dom_ids}")
-    print(f"[PASS] 3/7 Strict TypeScript hygiene (0 `any`) & {len(referenced_ids)} DOM IDs cross-checked.")
+    print(f"[PASS] 3/9 Strict TypeScript hygiene (0 `any`) & {len(referenced_ids)} DOM IDs cross-checked.")
 
 
 def check_mobile_touch_and_low_end_css() -> None:
@@ -209,7 +218,7 @@ def check_mobile_touch_and_low_end_css() -> None:
         mh = re.search(r"min-height:\s*(\d+)px", block)
         if not mh or int(mh.group(1)) < 44:
             raise AssertionError(f"Button class {cls} violates Mobile >=44px touch target rule!")
-    print("[PASS] 4/7 Mobile touch ergonomics (>=44px), Landscape HUD, Low-End CSS & inlined MVP CSS verified.")
+    print("[PASS] 4/9 Mobile touch ergonomics (>=44px), Landscape HUD, Low-End CSS & inlined MVP CSS verified.")
 
 
 def check_standalone_mvp_dom_simulation() -> None:
@@ -370,6 +379,14 @@ assert.ok(elementsById.get('btn-dash'), 'Phải có nút Lướt Nhanh (Shift)')
 assert.ok(elementsById.get('counter-prep-bar'), 'Phải có bảng chế biến Counter POV');
 assert.ok(elementsById.get('btn-counter-exit'), 'Phải có nút Thoát quầy bếp');
 
+// 1B. Cửa cuốn: mới vào thì đóng, chưa kéo cửa thì phím chơi không ăn, Enter kéo cửa lên
+const shutterEl = elementsById.get('shutter');
+assert.equal(shutterEl.classList.contains('hidden'), false, 'Mới vào quán cửa cuốn phải đang đóng');
+(winListeners.get('keydown') || []).forEach(fn => fn({ key: 'p', preventDefault() {} }));
+assert.equal(sandboxDocument.body.classList.contains('photo-mode'), false, 'Cửa còn đóng thì phím chụp hình chưa có tác dụng');
+(winListeners.get('keydown') || []).forEach(fn => fn({ key: 'Enter', code: 'Enter', preventDefault() {} }));
+assert.equal(shutterEl.classList.contains('opening') || shutterEl.classList.contains('hidden'), true, 'Enter phải kéo cửa cuốn lên');
+
 // 2. Kiểm tra mở Cửa hàng 3D & Cài đặt tối ưu máy yếu
 elementsById.get('btn-open-shop').click();
 assert.equal(elementsById.get('shop-modal').classList.contains('hidden'), false);
@@ -405,19 +422,23 @@ assert.equal(elementsById.get('guide-modal').classList.contains('hidden'), false
 (winListeners.get('keydown') || []).forEach(fn => fn({ key: 'b' }));
 assert.equal(elementsById.get('guide-modal').classList.contains('hidden'), true, 'Mở Shop bằng B phải tự đóng Guide');
 assert.equal(elementsById.get('shop-modal').classList.contains('hidden'), false, 'Phím B phải mở Cửa hàng');
+(winListeners.get('keydown') || []).forEach(fn => fn({ key: 'Escape' }));
+(winListeners.get('keydown') || []).forEach(fn => fn({ key: 'b', ctrlKey: true }));
+assert.equal(elementsById.get('shop-modal').classList.contains('hidden'), true, 'Ctrl+B không được cướp tổ hợp phím trình duyệt');
+(winListeners.get('keydown') || []).forEach(fn => fn({ key: 'b' }));
 (winListeners.get('keydown') || []).forEach(fn => fn({ key: 'm' }));
 assert.ok(elementsById.get('btn-audio-toggle').textContent.includes('Tắt'), 'Phím M phải tắt ASMR');
 (winListeners.get('keydown') || []).forEach(fn => fn({ key: 'm' }));
 assert.ok(elementsById.get('btn-audio-toggle').textContent.includes('Bật'), 'Phím M lần 2 phải bật lại ASMR');
 elementsById.get('btn-toggle-cam-view').click();
-assert.ok(elementsById.get('btn-toggle-cam-view').textContent.includes('Toàn Cảnh'), 'Từ Toàn Cảnh bấm Nhập Vai phải đổi nhãn sang Toàn Cảnh');
+assert.ok(elementsById.get('btn-toggle-cam-view').textContent.includes('Nhìn cả quán'), 'Đang nhìn cả quán mà bấm vào bếp thì nhãn phải đổi thành Nhìn cả quán');
 elementsById.get('btn-reset-cam').click();
-assert.ok(elementsById.get('btn-toggle-cam-view').textContent.includes('Nhập Vai'), 'Đặt lại góc nhìn phải khôi phục mặc định Toàn Cảnh (nhãn Nhập Vai)');
+assert.ok(elementsById.get('btn-toggle-cam-view').textContent.includes('Đứng vào bếp'), 'Đặt lại góc nhìn phải về nhìn cả quán (nhãn Đứng vào bếp)');
 assert.ok(elementsById.get('fps-crosshair'), 'Phải có tâm ngắm First-Person');
 assert.ok(elementsById.get('fps-reticle-prompt'), 'Phải có nhãn gợi ý tâm ngắm');
 assert.ok(elementsById.get('btn-lock-mouse'), 'Phải có nút Khóa Chuột FPS');
 assert.ok(elementsById.get('order-tickets-rail'), 'Phải có dãy Kẹp Phiếu Order');
-assert.ok(elementsById.get('quick-recipe-strip'), 'Phải có thanh chọn nhanh phiếu chờ');
+assert.ok(elementsById.get('talk-panel'), 'Phải có khung trò chuyện với khách');
 elementsById.get('btn-photo-mode').click();
 assert.equal(sandboxDocument.body.classList.contains('photo-mode'), true, 'Bấm Chụp Ảnh phải ẩn HUD bằng body.photo-mode');
 (winListeners.get('keydown') || []).forEach(fn => fn({ key: 'Escape' }));
@@ -447,13 +468,13 @@ elementsById.get('btn-dismiss-onboarding').click();
 assert.equal(elementsById.get('onboarding-guide-pill').classList.contains('hidden'), true, 'Bấm ẩn onboarding phải ẩn thanh gợi ý');
 
 elementsById.get('btn-cycle-radio').click();
-assert.ok(elementsById.get('btn-cycle-radio').textContent.includes('Phố Cũ'), 'Đổi kênh Radio lần 1 phải sang Phố Cũ');
+assert.ok(elementsById.get('btn-cycle-radio').textContent.includes('Phố cũ'), 'Đổi đài lần 1 phải sang Phố cũ');
 elementsById.get('btn-cycle-theme').click();
-assert.ok(elementsById.get('btn-cycle-theme').textContent.includes('Hoa Đăng'), 'Đổi chủ đề lần 1 phải sang Hoa Đăng');
+assert.ok(elementsById.get('btn-cycle-theme').textContent.includes('Đỏ đêm rằm'), 'Đổi màu đèn lần 1 phải sang Đỏ đêm rằm');
 
 elementsById.get('btn-toggle-lang').click();
 assert.equal(sandboxDocument.documentElement.lang, 'en', 'Chuyển ngôn ngữ phải đặt documentElement.lang = en');
-assert.ok(elementsById.get('btn-toggle-lang').textContent.includes('EN'));
+assert.ok(elementsById.get('btn-toggle-lang').textContent.includes('English'));
 elementsById.get('btn-toggle-lang').click();
 assert.equal(sandboxDocument.documentElement.lang, 'vi', 'Chuyển ngôn ngữ lần 2 phải quay lại vi');
 
@@ -465,6 +486,8 @@ elementsById.get('btn-toggle-endless').click();
 assert.equal(elementsById.get('btn-end-endless').classList.contains('hidden'), false, 'Bật Endless Mode phải hiện nút Chốt ca vô tận');
 elementsById.get('btn-end-endless').click();
 assert.equal(elementsById.get('btn-end-endless').classList.contains('hidden'), true, 'Chốt ca vô tận phải ẩn nút và mở tổng kết');
+elementsById.get('btn-next-night').click();
+assert.ok(elementsById.get('hud-night-clock').textContent.includes('Đêm 1'), 'Chốt ca Endless 0 khách không được skip sang Đêm 2');
 """
     res = subprocess.run(
         ["node", "-e", sim_runner, str(PROJECT_ROOT / "PLAY_NOW_MVP.html")],
@@ -475,7 +498,7 @@ assert.equal(elementsById.get('btn-end-endless').classList.contains('hidden'), t
     )
     if res.returncode != 0:
         raise AssertionError(f"PLAY_NOW_MVP.html 3D DOM simulation failed:\nSTDOUT: {res.stdout}\nSTDERR: {res.stderr}")
-    print("[PASS] 5/7 3D PLAY_NOW_MVP.html Low-End Presets, Zen Mode, WASD/B/H/M Shortcuts, MAB1 & 2-Tap Reset verified.")
+    print("[PASS] 5/9 3D PLAY_NOW_MVP.html Low-End Presets, Zen Mode, WASD/B/H/M Shortcuts, MAB1 & 2-Tap Reset verified.")
 
 
 def run_node_headless_gameplay_audit() -> None:
@@ -488,7 +511,7 @@ def run_node_headless_gameplay_audit() -> None:
     )
     if res.returncode != 0:
         raise AssertionError(f"Headless gameplay audit failed:\nSTDOUT: {res.stdout}\nSTDERR: {res.stderr}")
-    print(f"[PASS] 6/7 {res.stdout.strip()}")
+    print(f"[PASS] 6/9 {res.stdout.strip()}")
 
 
 def run_node_recipe_service_audit() -> None:
@@ -501,7 +524,33 @@ def run_node_recipe_service_audit() -> None:
     )
     if res.returncode != 0:
         raise AssertionError(f"Recipe service audit failed:\nSTDOUT: {res.stdout}\nSTDERR: {res.stderr}")
-    print(f"[PASS] 7/7 Recipe service audit: {res.stdout.strip()}")
+    print(f"[PASS] 7/9 Recipe service audit: {res.stdout.strip()}")
+
+
+def run_node_engine3d_unit_audit() -> None:
+    res = subprocess.run(
+        ["node", str(PROJECT_ROOT / "tools/engine3d_unit_audit.mjs")],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    if res.returncode != 0:
+        raise AssertionError(f"Engine3D/Audio/I18n unit audit failed:\nSTDOUT: {res.stdout}\nSTDERR: {res.stderr}")
+    print(f"[PASS] 8/9 {res.stdout.strip()}")
+
+
+def run_node_story_audit() -> None:
+    res = subprocess.run(
+        ["node", str(PROJECT_ROOT / "tools/story_audit.mjs")],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    if res.returncode != 0:
+        raise AssertionError(f"Story audit failed:\nSTDOUT: {res.stdout}\nSTDERR: {res.stderr}")
+    print(f"[PASS] 9/9 {res.stdout.strip()}")
 
 
 def main() -> None:
@@ -513,6 +562,8 @@ def main() -> None:
     check_standalone_mvp_dom_simulation()
     run_node_headless_gameplay_audit()
     run_node_recipe_service_audit()
+    run_node_engine3d_unit_audit()
+    run_node_story_audit()
     print("=== ALL CHECKS PASSED (100%) ===")
 
 

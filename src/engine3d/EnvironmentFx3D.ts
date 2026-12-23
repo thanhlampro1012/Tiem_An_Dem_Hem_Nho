@@ -15,9 +15,11 @@ import type { BistroPBRBundle } from './ProceduralPBR.ts';
 export interface EnvironmentFxLights {
   ambientLight: THREE.HemisphereLight;
   keyLight: THREE.DirectionalLight;
+  hoodLight: THREE.PointLight;
   grillLight: THREE.PointLight;
   lanternLightL: THREE.PointLight;
   lanternLightR: THREE.PointLight;
+  alleyNeonLightL: THREE.PointLight;
   alleyNeonLightR: THREE.PointLight;
   passingHeadlight: THREE.PointLight;
 }
@@ -47,7 +49,8 @@ export class EnvironmentFx3D {
   private readonly lights: EnvironmentFxLights;
   private readonly audio: ProceduralAsmrAudio;
   private readonly neonPuddles: THREE.Mesh[];
-  private readonly fairyBulbs: THREE.Mesh[];
+  private readonly fairyBulbMesh: THREE.InstancedMesh;
+  private readonly fairyBulbPositions: readonly THREE.Vector3[];
   private readonly fairyBulbMat: THREE.MeshBasicMaterial;
   private readonly volumetricCones: THREE.Mesh[];
   private readonly acFanBlades: THREE.Group[];
@@ -55,13 +58,24 @@ export class EnvironmentFx3D {
   private readonly flickerNeonMat: THREE.MeshBasicMaterial | null;
   private readonly clockHourHand: THREE.Group;
   private readonly clockMinuteHand: THREE.Group;
-  private readonly eaveDrips: THREE.Mesh[];
+  private readonly eaveDripMesh: THREE.InstancedMesh;
+  private readonly eaveDripPositions: THREE.Vector3[];
   private readonly decorMap: Record<string, THREE.Group>;
   private readonly catShelfPos: THREE.Vector3;
   private readonly catFloorPos: THREE.Vector3;
 
   private readonly rainData: Float32Array;
+  private readonly rippleGeo: THREE.PlaneGeometry;
+  private readonly rippleMat: THREE.MeshBasicMaterial;
+  private readonly rippleMesh: THREE.InstancedMesh;
   private readonly puddleRipples: PuddleRipple[] = [];
+  private readonly tmpRippleColor = new THREE.Color();
+  private readonly skyLanternGeo: THREE.CylinderGeometry;
+  private readonly skyLanternMat: THREE.MeshBasicMaterial;
+  private readonly skyLanternMesh: THREE.InstancedMesh;
+  private readonly skyLanternData: Float32Array;
+  private readonly targetHoodColor = new THREE.Color(0xffd796);
+  private readonly targetNeonLColor = new THREE.Color(0x38bdf8);
   private readonly steamPool: PooledSpriteParticle[] = [];
   private readonly sparkPool: PooledSpriteParticle[] = [];
   private readonly tempObj = new THREE.Object3D();
@@ -99,7 +113,8 @@ export class EnvironmentFx3D {
     this.lights = lights;
     this.audio = audio;
     this.neonPuddles = world.neonPuddles;
-    this.fairyBulbs = world.fairyBulbs;
+    this.fairyBulbMesh = world.fairyBulbMesh;
+    this.fairyBulbPositions = world.fairyBulbPositions;
     this.fairyBulbMat = world.fairyBulbMat;
     this.volumetricCones = world.volumetricCones;
     this.acFanBlades = world.acFanBlades;
@@ -107,47 +122,99 @@ export class EnvironmentFx3D {
     this.flickerNeonMat = world.flickerNeonMat;
     this.clockHourHand = world.clockHourHand;
     this.clockMinuteHand = world.clockMinuteHand;
-    this.eaveDrips = world.eaveDrips;
+    this.eaveDripMesh = world.eaveDripMesh;
+    this.eaveDripPositions = world.eaveDripPositions;
     this.decorMap = decorMap;
     this.catShelfPos = catShelfPos;
     this.catFloorPos = catFloorPos;
     this.catLivePos = catShelfPos.clone();
 
-    // 1. Mưa xiên (InstancedMesh Zero-GC)
-    const rainGeo = new THREE.BoxGeometry(0.018, 0.62, 0.018);
+    // 1. Mưa xiên (InstancedMesh Zero-GC — khởi tạo ma trận ngay & tắt frustumCulled tránh mất mưa khi xoay góc)
+    const rainGeo = new THREE.BoxGeometry(0.008, 0.5, 0.008);
     const rainMat = new THREE.MeshBasicMaterial({ color: 0xcbe8ff, transparent: true, opacity: 0.36 });
     this.rainMesh = new THREE.InstancedMesh(rainGeo, rainMat, MAX_RAIN_DROPS);
+    this.rainMesh.frustumCulled = false;
     this.rainData = new Float32Array(MAX_RAIN_DROPS * 4);
     for (let i = 0; i < MAX_RAIN_DROPS; i++) {
-      this.rainData[i * 4] = (Math.random() - 0.5) * 32;
-      this.rainData[i * 4 + 1] = Math.random() * 13;
-      this.rainData[i * 4 + 2] = 7.4 + Math.random() * 10.5;
+      const rx = (Math.random() - 0.5) * 32;
+      const ry = Math.random() * 13;
+      const rz = 7.4 + Math.random() * 10.5;
+      this.rainData[i * 4] = rx;
+      this.rainData[i * 4 + 1] = ry;
+      this.rainData[i * 4 + 2] = rz;
       this.rainData[i * 4 + 3] = 12 + Math.random() * 5;
+      this.tempObj.position.set(rx, ry, rz);
+      this.tempObj.rotation.set(0, 0, -0.15);
+      this.tempObj.scale.setScalar(1);
+      this.tempObj.updateMatrix();
+      this.rainMesh.setMatrixAt(i, this.tempObj.matrix);
     }
+    this.rainMesh.instanceMatrix.needsUpdate = true;
     this.scene.add(this.rainMesh);
 
-    // 2. Gợn sóng vũng nước trên mặt đường hẻm
-    const rippleGeo = new THREE.PlaneGeometry(0.62, 0.62);
-    rippleGeo.userData['shared'] = true;
+    // 2. Gợn sóng vũng nước trên mặt đường hẻm (gom 22 mesh thành 1 InstancedMesh)
+    this.rippleGeo = new THREE.PlaneGeometry(0.62, 0.62);
+    this.rippleGeo.userData['shared'] = true;
+    this.rippleMat = new THREE.MeshBasicMaterial({
+      map: pbr.rippleSpriteTex,
+      transparent: true,
+      opacity: 0.44,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    this.rippleMesh = new THREE.InstancedMesh(this.rippleGeo, this.rippleMat, MAX_PUDDLE_RIPPLES);
+    this.rippleMesh.frustumCulled = false;
     for (let i = 0; i < MAX_PUDDLE_RIPPLES; i++) {
-      const mat = new THREE.MeshBasicMaterial({
-        map: pbr.rippleSpriteTex,
-        transparent: true,
-        opacity: 0,
-        depthWrite: false
-      });
-      const mesh = new THREE.Mesh(rippleGeo, mat);
-      mesh.rotation.x = -Math.PI / 2;
-      mesh.position.set((Math.random() - 0.5) * 20, -0.055, 8.3 + Math.random() * 6.5);
-      this.scene.add(mesh);
+      const rx = (Math.random() - 0.5) * 20;
+      const rz = 8.3 + Math.random() * 6.5;
       this.puddleRipples.push({
-        mesh,
-        mat,
+        x: rx,
+        z: rz,
         life: Math.random() * 1.1,
         maxLife: 0.8 + Math.random() * 0.5,
         maxScale: 0.7 + Math.random() * 0.7
       });
+      this.tempObj.position.set(rx, -0.055, rz);
+      this.tempObj.rotation.set(-Math.PI / 2, 0, 0);
+      this.tempObj.scale.setScalar(0.2);
+      this.tempObj.updateMatrix();
+      this.rippleMesh.setMatrixAt(i, this.tempObj.matrix);
+      this.rippleMesh.setColorAt(i, this.tmpRippleColor.setScalar(0.4));
     }
+    this.rippleMesh.instanceMatrix.needsUpdate = true;
+    if (this.rippleMesh.instanceColor) this.rippleMesh.instanceColor.needsUpdate = true;
+    this.scene.add(this.rippleMesh);
+
+    // 2B. Đèn hoa đăng bay trên bầu trời đêm (chỉ hiện ở Đêm Hoa Đăng / chủ đề crimson_festival & máy >= balanced)
+    const SKY_LANTERN_COUNT = 14;
+    this.skyLanternGeo = new THREE.CylinderGeometry(0.24, 0.16, 0.44, 8);
+    this.skyLanternMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(2.05, 1.28, 0.52),
+      toneMapped: false,
+      transparent: true,
+      opacity: 0.9
+    });
+    this.skyLanternMesh = new THREE.InstancedMesh(this.skyLanternGeo, this.skyLanternMat, SKY_LANTERN_COUNT);
+    this.skyLanternMesh.frustumCulled = false;
+    this.skyLanternMesh.visible = false;
+    this.skyLanternData = new Float32Array(SKY_LANTERN_COUNT * 4);
+    for (let i = 0; i < SKY_LANTERN_COUNT; i++) {
+      const lx = (Math.random() - 0.5) * 34;
+      const ly = 5.5 + Math.random() * 13;
+      const lz = i % 2 === 0 ? -13.5 - Math.random() * 6 : 16.5 + Math.random() * 5.5;
+      const lSpd = 0.42 + Math.random() * 0.35;
+      this.skyLanternData[i * 4] = lx;
+      this.skyLanternData[i * 4 + 1] = ly;
+      this.skyLanternData[i * 4 + 2] = lz;
+      this.skyLanternData[i * 4 + 3] = lSpd;
+      this.tempObj.position.set(lx, ly, lz);
+      this.tempObj.rotation.set(0, 0, 0);
+      this.tempObj.scale.setScalar(1);
+      this.tempObj.updateMatrix();
+      this.skyLanternMesh.setMatrixAt(i, this.tempObj.matrix);
+    }
+    this.skyLanternMesh.instanceMatrix.needsUpdate = true;
+    this.scene.add(this.skyLanternMesh);
 
     // 3. Hồ hơi khói mềm & tia lửa ấm (Zero-GC Sprite Pools)
     for (let i = 0; i < MAX_STEAM_SPRITES; i++) {
@@ -222,12 +289,8 @@ export class EnvironmentFx3D {
     for (const c of this.volumetricCones) {
       c.visible = save.perfPreset !== 'low';
     }
-    for (const r of this.puddleRipples) {
-      r.mesh.visible = save.weatherFx && save.perfPreset !== 'low';
-    }
-    for (const d of this.eaveDrips) {
-      d.visible = save.weatherFx && save.perfPreset !== 'low';
-    }
+    this.rippleMesh.visible = save.weatherFx && save.perfPreset !== 'low';
+    this.eaveDripMesh.visible = save.weatherFx && save.perfPreset !== 'low';
   }
 
   public spawnSteamPuff(x: number, y: number, z: number, darkSmoke: boolean): void {
@@ -301,8 +364,12 @@ export class EnvironmentFx3D {
     let targetFogDensity = 0.0185;
     let targetExposure = 1.12;
     if (save.bistroTheme === 'crimson_festival') {
+      this.targetSkyColor.r = Math.min(1, this.targetSkyColor.r + 0.055);
+      this.targetSkyColor.g = Math.max(0.03, this.targetSkyColor.g * 0.85);
       this.targetLanternColor.setHex(0xef4444);
+      this.targetNeonLColor.setHex(0xfb7185);
       this.targetNeonRColor.setHex(0xf97316);
+      this.targetHoodColor.setHex(0xffc985);
       this.targetAmbSkyColor.setHex(0xd49a7c);
       this.targetBulbColor.setRGB(2.15, 1.12, 0.78);
       targetFogDensity = 0.016;
@@ -311,14 +378,18 @@ export class EnvironmentFx3D {
       this.targetSkyColor.multiplyScalar(0.82);
       this.targetSkyColor.b = Math.min(1, this.targetSkyColor.b + 0.09);
       this.targetLanternColor.setHex(0x60a5fa);
+      this.targetNeonLColor.setHex(0x38bdf8);
       this.targetNeonRColor.setHex(0xa855f7);
+      this.targetHoodColor.setHex(0xdbeafe);
       this.targetAmbSkyColor.setHex(0x7c9ae8);
       this.targetBulbColor.setRGB(1.18, 1.58, 2.25);
       targetFogDensity = 0.0225;
       targetExposure = 1.06;
     } else {
       this.targetLanternColor.setHex(festival ? 0xfbbf24 : 0xf59e0b);
+      this.targetNeonLColor.setHex(0x38bdf8);
       this.targetNeonRColor.setHex(0xfb7185);
+      this.targetHoodColor.setHex(0xffd796);
       this.targetAmbSkyColor.setHex(0x88b4e8);
       this.targetBulbColor.setRGB(1.9, 1.55, 0.95);
     }
@@ -326,8 +397,10 @@ export class EnvironmentFx3D {
     const lerpRate = Math.min(1, dt * 1.8);
     bgCol.lerp(this.targetSkyColor, lerpRate);
     this.lights.keyLight.color.lerp(this.targetKeyColor, lerpRate);
+    this.lights.hoodLight.color.lerp(this.targetHoodColor, lerpRate);
     this.lights.lanternLightL.color.lerp(this.targetLanternColor, lerpRate);
     this.lights.lanternLightR.color.lerp(this.targetLanternColor, lerpRate);
+    this.lights.alleyNeonLightL.color.lerp(this.targetNeonLColor, lerpRate);
     this.lights.alleyNeonLightR.color.lerp(this.targetNeonRColor, lerpRate);
     this.lights.ambientLight.color.lerp(this.targetAmbSkyColor, lerpRate);
     this.fairyBulbMat.color.lerp(this.targetBulbColor, lerpRate);
@@ -355,13 +428,48 @@ export class EnvironmentFx3D {
     this.lights.lanternLightL.intensity = lanternBase + Math.sin(timeSec * lanternFreq) * lanternAmp;
     this.lights.lanternLightR.intensity = lanternBase + Math.sin(timeSec * lanternFreq + 1.3) * lanternAmp;
 
-    if (save.perfPreset !== 'low') {
-      for (let i = 0; i < this.fairyBulbs.length; i++) {
-        const bulb = this.fairyBulbs[i]!;
-        const bulbBase = festival ? 1.05 : 0.9;
-        const bulbAmp = festival ? 0.2 : 0.14;
-        bulb.scale.setScalar(bulbBase + Math.sin(timeSec * 2.8 + i * 0.85) * bulbAmp);
+    const showSkyLanterns =
+      (festival || save.bistroTheme === 'crimson_festival') &&
+      save.perfPreset !== 'low' &&
+      save.weatherFx;
+    this.skyLanternMesh.visible = showSkyLanterns;
+    if (showSkyLanterns) {
+      const lCount = this.skyLanternData.length / 4;
+      for (let i = 0; i < lCount; i++) {
+        const b = i * 4;
+        let lx = this.skyLanternData[b]!;
+        let ly = this.skyLanternData[b + 1]!;
+        const lz = this.skyLanternData[b + 2]!;
+        const spd = this.skyLanternData[b + 3]!;
+        ly += spd * dt;
+        lx += Math.sin(timeSec * 0.65 + i * 1.7) * 0.18 * dt;
+        if (ly > 19.5) {
+          ly = 5.0;
+          lx = (Math.random() - 0.5) * 34;
+        }
+        this.skyLanternData[b] = lx;
+        this.skyLanternData[b + 1] = ly;
+        this.tempObj.position.set(lx, ly, lz);
+        this.tempObj.rotation.set(0, timeSec * 0.3 + i, Math.sin(timeSec * 1.1 + i) * 0.08);
+        this.tempObj.scale.setScalar(0.85 + Math.sin(timeSec * 2.2 + i) * 0.12);
+        this.tempObj.updateMatrix();
+        this.skyLanternMesh.setMatrixAt(i, this.tempObj.matrix);
       }
+      this.skyLanternMesh.instanceMatrix.needsUpdate = true;
+    }
+
+    if (save.perfPreset !== 'low') {
+      const bulbBase = festival ? 1.05 : 0.9;
+      const bulbAmp = festival ? 0.2 : 0.14;
+      for (let i = 0; i < this.fairyBulbPositions.length; i++) {
+        const bp = this.fairyBulbPositions[i]!;
+        this.tempObj.position.copy(bp);
+        this.tempObj.rotation.set(0, 0, 0);
+        this.tempObj.scale.setScalar(bulbBase + Math.sin(timeSec * 2.8 + i * 0.85) * bulbAmp);
+        this.tempObj.updateMatrix();
+        this.fairyBulbMesh.setMatrixAt(i, this.tempObj.matrix);
+      }
+      this.fairyBulbMesh.instanceMatrix.needsUpdate = true;
       for (const ac of this.acFanBlades) {
         ac.rotation.x += dt * 6.0;
       }
@@ -370,10 +478,14 @@ export class EnvironmentFx3D {
           this.neonFlickerTimer = Math.max(0, this.neonFlickerTimer - dt);
           const dip = Math.sin(this.neonFlickerTimer * 42) > 0.15 ? 1.35 : 0.42;
           this.flickerNeonMat.color.setRGB(dip, dip, dip);
-          this.lights.alleyNeonLightR.intensity = dip > 1 ? 2.8 : 0.85;
+          if (this.lights.alleyNeonLightR.visible) {
+            this.lights.alleyNeonLightR.intensity = dip > 1 ? 3.6 : 1.05;
+          }
         } else {
-          this.flickerNeonMat.color.setRGB(1.35, 1.35, 1.35);
-          this.lights.alleyNeonLightR.intensity = 2.8;
+          this.flickerNeonMat.color.setRGB(0.96, 0.96, 0.96);
+          if (this.lights.alleyNeonLightR.visible) {
+            this.lights.alleyNeonLightR.intensity = 3.6;
+          }
           this.neonFlickerCooldown -= dt;
           if (this.neonFlickerCooldown <= 0) {
             this.neonFlickerTimer = 0.28;
@@ -387,13 +499,15 @@ export class EnvironmentFx3D {
         this.lights.passingHeadlight.position.x = this.headlightSweepX;
         if (Math.abs(this.headlightSweepX) > 25) {
           this.lights.passingHeadlight.intensity = 0;
+          this.lights.passingHeadlight.visible = false;
         }
-      } else {
+      } else if (!isPaused) {
         this.nextHeadlightSec -= dt;
         if (this.nextHeadlightSec <= 0) {
           this.headlightDir = Math.random() > 0.5 ? 1 : -1;
           this.headlightSweepX = -this.headlightDir * 24;
           this.lights.passingHeadlight.position.set(this.headlightSweepX, 1.25, 12.2);
+          this.lights.passingHeadlight.visible = true;
           this.lights.passingHeadlight.intensity = 8.5;
           this.audio.playPassingScooter(this.headlightDir > 0 ? 1 : -1);
           this.nextHeadlightSec = 13 + Math.random() * 9;
@@ -401,6 +515,7 @@ export class EnvironmentFx3D {
       }
     } else {
       this.lights.passingHeadlight.intensity = 0;
+      this.lights.passingHeadlight.visible = false;
     }
 
     for (const w of this.alleyWalkers) {
@@ -413,6 +528,9 @@ export class EnvironmentFx3D {
     this.audio.setWeather(isStorm);
     const windMult = (isStorm ? 2.1 : 1.0) + Math.sin(timeSec * 0.71) * 0.15;
     const lanterns = this.decorMap['lantern_silk'];
+    const lanternSway = Math.sin(timeSec * (1.4 * windMult)) * (0.14 * windMult);
+    this.lights.lanternLightL.position.x = -7.6 + lanternSway;
+    this.lights.lanternLightR.position.x = 7.6 - lanternSway;
     if (lanterns && lanterns.visible) {
       lanterns.children.forEach((l, i) => {
         l.rotation.z = Math.sin(timeSec * (1.4 * windMult) + i * 1.6) * (0.075 * windMult);
@@ -428,7 +546,7 @@ export class EnvironmentFx3D {
     if (fan && fan.visible) {
       const blades = fan.getObjectByName('fan-blades');
       if (blades) blades.rotation.x += dt * (7.5 + Math.sin(timeSec) * 0.2);
-      this.audio.tickFan(dt, panFromX(fan.position.x));
+      if (!isPaused) this.audio.tickFan(dt, panFromX(fan.position.x));
     }
     const lucky = this.decorMap['lucky_cat_gold'];
     if (lucky && lucky.visible) {
@@ -492,26 +610,41 @@ export class EnvironmentFx3D {
       this.rainMesh.instanceMatrix.needsUpdate = true;
 
       if (save.perfPreset !== 'low') {
-        for (const r of this.puddleRipples) {
+        for (let i = 0; i < this.puddleRipples.length; i++) {
+          const r = this.puddleRipples[i]!;
           r.life += dt;
           if (r.life >= r.maxLife) {
             r.life = 0;
-            r.mesh.position.set((Math.random() - 0.5) * 20, -0.055, 8.3 + Math.random() * 6.5);
+            r.x = (Math.random() - 0.5) * 20;
+            r.z = 8.3 + Math.random() * 6.5;
           }
           const t = r.life / r.maxLife;
-          r.mesh.scale.setScalar(0.18 + t * r.maxScale);
-          r.mat.opacity = (1 - t) * 0.42;
+          this.tempObj.position.set(r.x, -0.055, r.z);
+          this.tempObj.rotation.set(-Math.PI / 2, 0, 0);
+          this.tempObj.scale.setScalar(0.18 + t * r.maxScale);
+          this.tempObj.updateMatrix();
+          this.rippleMesh.setMatrixAt(i, this.tempObj.matrix);
+          this.rippleMesh.setColorAt(i, this.tmpRippleColor.setScalar(Math.max(0, 1 - t)));
         }
-        for (let i = 0; i < this.eaveDrips.length; i++) {
-          const drop = this.eaveDrips[i]!;
-          drop.position.y -= dt * (3.6 + (i % 3) * 0.65);
-          if (drop.position.y < 0.08) {
-            drop.position.y = 4.02;
+        this.rippleMesh.instanceMatrix.needsUpdate = true;
+        if (this.rippleMesh.instanceColor) this.rippleMesh.instanceColor.needsUpdate = true;
+
+        for (let i = 0; i < this.eaveDripPositions.length; i++) {
+          const p = this.eaveDripPositions[i]!;
+          p.y -= dt * (3.6 + (i % 3) * 0.65);
+          if (p.y < -0.02) {
+            p.y = 3.04;
           }
+          this.tempObj.position.copy(p);
+          this.tempObj.rotation.set(0, 0, 0);
+          this.tempObj.scale.set(0.75, 1.8, 0.75);
+          this.tempObj.updateMatrix();
+          this.eaveDripMesh.setMatrixAt(i, this.tempObj.matrix);
         }
+        this.eaveDripMesh.instanceMatrix.needsUpdate = true;
       }
 
-      if (isStorm && save.perfPreset !== 'low') {
+      if (isStorm && !isPaused && save.perfPreset !== 'low') {
         this.nextLightningSec -= dt;
         if (this.nextLightningSec <= 0) {
           this.lightningAlpha = 1.0;
@@ -521,7 +654,7 @@ export class EnvironmentFx3D {
       }
       if (this.lightningAlpha > 0) {
         this.lightningAlpha = Math.max(0, this.lightningAlpha - dt * 2.5);
-        this.lights.ambientLight.intensity = 0.62 + this.lightningAlpha * 0.62;
+        this.lights.ambientLight.intensity = 0.72 + this.lightningAlpha * 0.58;
       }
     }
 
@@ -551,8 +684,23 @@ export class EnvironmentFx3D {
   }
 
   public dispose(): void {
-    for (const p of this.steamPool) p.sprite.material.dispose();
-    for (const p of this.sparkPool) p.sprite.material.dispose();
-    for (const r of this.puddleRipples) r.mat.dispose();
+    this.scene.remove(this.rainMesh, this.rippleMesh, this.skyLanternMesh);
+    this.rainMesh.geometry.dispose();
+    (this.rainMesh.material as THREE.Material).dispose();
+    this.rainMesh.dispose();
+    this.rippleGeo.dispose();
+    this.rippleMat.dispose();
+    this.rippleMesh.dispose();
+    this.skyLanternGeo.dispose();
+    this.skyLanternMat.dispose();
+    this.skyLanternMesh.dispose();
+    for (const p of this.steamPool) {
+      this.scene.remove(p.sprite);
+      p.sprite.material.dispose();
+    }
+    for (const p of this.sparkPool) {
+      this.scene.remove(p.sprite);
+      p.sprite.material.dispose();
+    }
   }
 }

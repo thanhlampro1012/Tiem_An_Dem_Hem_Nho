@@ -16,7 +16,7 @@ export interface ActionPromptState {
   canChoose?: boolean;
   visible: boolean;
   label: string;
-  kind: 'idle' | 'station' | 'serve' | 'clean' | 'trash' | 'cat';
+  kind: 'idle' | 'station' | 'serve' | 'clean' | 'talk' | 'trash' | 'cat';
   ready: boolean;
 }
 
@@ -50,6 +50,12 @@ export interface TableOutcomeEvent {
   earnedXp: number;
 }
 
+export interface TalkStartEvent {
+  customerId: string;
+  talkIndex: number;
+  worldX: number;
+}
+
 export interface OrderTicketItemSummary {
   station: StationId;
   shortName: string;
@@ -59,6 +65,7 @@ export interface OrderTicketItemSummary {
 
 export interface OrderTicketSummary {
   tableIndex: number;
+  orderId: string;
   tableLabel: string;
   customerName: string;
   isVip: boolean;
@@ -68,11 +75,11 @@ export interface OrderTicketSummary {
   items: OrderTicketItemSummary[];
 }
 
-export interface QuickStationChoice {
-  index: number;
-  label: string;
-  note: string;
-  recipe: RequestedDish;
+export interface StationHudStatus {
+  id: StationId;
+  pendingCount: number;
+  state: 'idle' | 'cooking' | 'golden' | 'burnt' | 'refill';
+  progressPct: number;
 }
 
 export interface StationRuntimeState {
@@ -98,6 +105,8 @@ export interface StationRuntimeState {
   sideBHeat: number;
   fuel: number;
   refillAnimT: number;
+  pourBonusClaimed?: boolean;
+  searedStage?: 0 | 1 | 2 | 3;
   labelEl: HTMLElement | null;
   lastHtmlSig: string;
 }
@@ -118,9 +127,12 @@ export interface TableRuntimeState {
   customerPos: THREE.Vector3;
   waypoints: THREE.Vector3[];
   eatTimer: number;
+  talkState: 'none' | 'wants' | 'talking' | 'done';
+  talkIndex: number;
   pendingOutcome: TableOutcomeEvent | null;
   cleanProgress: number;
   waveTimer: number;
+  umbrellaShakeT?: number;
   mood: 'neutral' | 'happy' | 'impatient' | 'upset';
   bubbleEl: HTMLElement | null;
   lastHtmlSig: string;
@@ -128,6 +140,7 @@ export interface TableRuntimeState {
 
 export interface LeavingGuest {
   rig: Customer3DRig;
+  companion?: Customer3DRig;
   pos: THREE.Vector3;
   waypoints: THREE.Vector3[];
   life: number;
@@ -160,8 +173,8 @@ export interface PooledSpriteParticle {
 }
 
 export interface PuddleRipple {
-  mesh: THREE.Mesh;
-  mat: THREE.MeshBasicMaterial;
+  x: number;
+  z: number;
   life: number;
   maxLife: number;
   maxScale: number;
@@ -176,8 +189,13 @@ export interface Bistro3DCallbacks {
   onRequestOpenRecipePicker?: () => void;
   getOrdersCompletedInShift: () => number;
   getOrdersPerShift: () => number;
+  getShiftStreak?: () => number;
+  getDailySpecialStation?: () => StationId;
   onOrderOutcome: (evt: TableOutcomeEvent) => void;
   onDishServedToTable?: () => void;
+  /** Chuyện tiếp theo khách muốn kể tối nay; -1 là không có. */
+  getPendingTalk?: (customerId: string) => number;
+  onTalkStart?: (evt: TalkStartEvent) => void;
   onWalkOut: (customerId: string) => void;
   onToast: (msg: string) => void;
   onHeldChanged: (held: readonly HeldDishItem[], maxCarry: number) => void;
@@ -187,7 +205,7 @@ export interface Bistro3DCallbacks {
   onCounterPrepChanged?: (prep: CounterPrepState | null) => void;
   onPointerLockChanged?: (locked: boolean) => void;
   onOrderTicketsChanged?: (tickets: readonly OrderTicketSummary[]) => void;
-  onQuickChoicesChanged?: (stationId: StationId | null, choices: readonly QuickStationChoice[]) => void;
+  onStationStatusChanged?: (statuses: readonly StationHudStatus[]) => void;
   onKitchenBonus?: (coins: number, xp: number, reason: string) => void;
 }
 
@@ -201,10 +219,10 @@ export const TABLE_COLLIDE_HALF_W = 1.15;
 export const TABLE_COLLIDE_HALF_D = 0.84;
 
 export const STATION_NAMES: Record<StationId, string> = {
-  noodle: 'Bếp Mì',
-  grill: 'Vỉ Nướng',
-  fryer: 'Chảo Chiên',
-  drink: 'Quầy Nước'
+  noodle: 'Bếp mì',
+  grill: 'Vỉ nướng',
+  fryer: 'Chảo chiên',
+  drink: 'Quầy nước'
 };
 
 export const STATION_SVGS: Record<StationId, string> = {

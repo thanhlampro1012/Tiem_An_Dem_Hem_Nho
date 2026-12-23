@@ -22,75 +22,75 @@ export interface StationMeta {
 export const STATIONS_META: readonly StationMeta[] = [
   {
     id: 'noodle',
-    name: 'Trạm 1: Mì / Phở / Ramen Nóng Hổi',
-    shortTag: '1. Mì & Phở Nóng',
+    name: 'Bếp mì',
+    shortTag: 'Mì phở',
     unlockLevel: 1,
-    vibeNote: 'Nghi ngút khói ấm'
+    vibeNote: 'Nồi nước lèo luôn sôi lăn tăn.'
   },
   {
     id: 'grill',
-    name: 'Trạm 2: Vỉ Nướng Than Hồng & Bánh Mì',
-    shortTag: '2. Nướng Than (Lv.4)',
+    name: 'Vỉ nướng',
+    shortTag: 'Nướng',
     unlockLevel: 4,
-    vibeNote: 'Xèo xèo vàng giòn'
+    vibeNote: 'Than hoa, canh hai mặt.'
   },
   {
     id: 'fryer',
-    name: 'Trạm 3: Chảo Chiên Giòn Ăn Kèm',
-    shortTag: '3. Chiên Giòn (Lv.8)',
+    name: 'Chảo chiên',
+    shortTag: 'Chiên',
     unlockLevel: 8,
-    vibeNote: 'Giòn rụm dầu sôi'
+    vibeNote: 'Vàng là vớt, đừng chờ.'
   },
   {
     id: 'drink',
-    name: 'Trạm 4: Quầy Pha Nước Giải Khát',
-    shortTag: '4. Nước Mát (Lv.12)',
+    name: 'Quầy nước',
+    shortTag: 'Nước',
     unlockLevel: 12,
-    vibeNote: 'Đá lạnh hai tầng'
+    vibeNote: 'Đá viên đập tay.'
   }
 ];
 
 export const NOODLE_BASES: readonly { id: NoodleBaseId; name: string; color: string; price: number }[] = [
-  { id: 'ramen', name: 'Mì Ramen Vàng', color: '#facc15', price: 18 },
-  { id: 'pho', name: 'Bánh Phở Tươi', color: '#f8fafc', price: 18 },
-  { id: 'glass', name: 'Miến Dong Dai', color: '#fde047', price: 20 }
+  { id: 'ramen', name: 'Ramen', color: '#facc15', price: 18 },
+  { id: 'pho', name: 'Phở', color: '#f8fafc', price: 18 },
+  { id: 'glass', name: 'Miến', color: '#fde047', price: 20 }
 ];
 
 export const NOODLE_BROTHS: readonly { id: BrothId; name: string; color: string; rimColor: string; price: number }[] = [
-  { id: 'bone_clear', name: 'Nước Hầm Xương Trong', color: 'rgba(234, 179, 8, 0.72)', rimColor: '#fef08a', price: 10 },
-  { id: 'spicy_red', name: 'Nước Cay Đỏ Tứ Xuyên', color: 'rgba(220, 38, 38, 0.78)', rimColor: '#fca5a5', price: 14 },
-  { id: 'miso_cream', name: 'Nước Miso Kem Béo', color: 'rgba(217, 119, 6, 0.78)', rimColor: '#fde68a', price: 14 }
+  { id: 'bone_clear', name: 'Nước trong', color: 'rgba(234, 179, 8, 0.72)', rimColor: '#fef08a', price: 10 },
+  { id: 'spicy_red', name: 'Nước cay', color: 'rgba(220, 38, 38, 0.78)', rimColor: '#fca5a5', price: 14 },
+  { id: 'miso_cream', name: 'Nước miso', color: 'rgba(217, 119, 6, 0.78)', rimColor: '#fde68a', price: 14 }
 ];
 
 export const NOODLE_TOPPINGS: readonly { id: NoodleToppingId; name: string; color: string; price: number }[] = [
-  { id: 'chashu_pork', name: 'Thịt Thái Lát', color: '#b45309', price: 12 },
-  { id: 'soft_egg', name: 'Trứng Lòng Đào', color: '#f97316', price: 10 },
-  { id: 'red_shrimp', name: 'Tôm Đỏ Tươi', color: '#fb7185', price: 15 },
-  { id: 'scallion_herbs', name: 'Hành Ngò Thơm', color: '#22c55e', price: 5 }
+  { id: 'chashu_pork', name: 'Thịt lát', color: '#b45309', price: 12 },
+  { id: 'soft_egg', name: 'Trứng lòng đào', color: '#f97316', price: 10 },
+  { id: 'red_shrimp', name: 'Tôm', color: '#fb7185', price: 15 },
+  { id: 'scallion_herbs', name: 'Hành ngò', color: '#22c55e', price: 5 }
 ];
 
 export const GRILL_BASES: readonly { id: GrillBaseId; name: string; color: string; price: number }[] = [
-  { id: 'pork_skewer', name: 'Xiên Thịt Nướng Than', color: '#c2410c', price: 22 },
-  { id: 'beef_mushroom', name: 'Xiên Bò Cuộn Nấm', color: '#7c2d12', price: 26 },
-  { id: 'garlic_bread', name: 'Bánh Mì Áp Chảo', color: '#eab308', price: 18 }
+  { id: 'pork_skewer', name: 'Thịt xiên', color: '#c2410c', price: 22 },
+  { id: 'beef_mushroom', name: 'Bò cuộn nấm', color: '#7c2d12', price: 26 },
+  { id: 'garlic_bread', name: 'Bánh mì nướng', color: '#eab308', price: 18 }
 ];
 
 export const GRILL_GLAZES: readonly { id: GrillGlazeId; name: string; color: string; price: number }[] = [
-  { id: 'honey_smoke', name: 'Sốt Mật Ong Khói', color: '#f59e0b', price: 8 },
-  { id: 'spicy_gochu', name: 'Sốt Cay Đỏ Bóng', color: '#ef4444', price: 9 },
-  { id: 'garlic_herb', name: 'Bơ Tỏi Thảo Mộc', color: '#a3e635', price: 8 }
+  { id: 'honey_smoke', name: 'Sốt mật ong', color: '#f59e0b', price: 8 },
+  { id: 'spicy_gochu', name: 'Sốt cay', color: '#ef4444', price: 9 },
+  { id: 'garlic_herb', name: 'Bơ tỏi', color: '#a3e635', price: 8 }
 ];
 
 export const FRYER_BASES: readonly { id: FryerBaseId; name: string; color: string; price: number }[] = [
-  { id: 'crispy_chicken', name: 'Gà Rán Giòn', color: '#d97706', price: 28 },
-  { id: 'golden_gyoza', name: 'Há Cảo Vàng Ruộm', color: '#eab308', price: 24 },
-  { id: 'potato_wedges', name: 'Khoai Tây Múi Giòn', color: '#facc15', price: 20 }
+  { id: 'crispy_chicken', name: 'Gà chiên', color: '#d97706', price: 28 },
+  { id: 'golden_gyoza', name: 'Há cảo chiên', color: '#eab308', price: 24 },
+  { id: 'potato_wedges', name: 'Khoai chiên', color: '#facc15', price: 20 }
 ];
 
 export const FRYER_COATS: readonly { id: FryerCoatId; name: string; color: string; price: number }[] = [
-  { id: 'sweet_chili', name: 'Sốt Chua Ngọt', color: '#ef4444', price: 8 },
-  { id: 'cheese_powder', name: 'Lắc Phô Mai Vàng', color: '#fbbf24', price: 10 },
-  { id: 'garlic_chili_salt', name: 'Muối Ớt Tỏi Phi', color: '#fb923c', price: 7 }
+  { id: 'sweet_chili', name: 'Sốt chua ngọt', color: '#ef4444', price: 8 },
+  { id: 'cheese_powder', name: 'Bột phô mai', color: '#fbbf24', price: 10 },
+  { id: 'garlic_chili_salt', name: 'Muối ớt tỏi', color: '#fb923c', price: 7 }
 ];
 
 export const DRINK_LIQUIDS: readonly {
@@ -100,16 +100,16 @@ export const DRINK_LIQUIDS: readonly {
   bottomColor: string;
   price: number;
 }[] = [
-  { id: 'peach_tea', name: 'Trà Đào Cam Sả', topColor: '#fb923c', bottomColor: '#c2410c', price: 22 },
-  { id: 'brown_sugar_milk', name: 'Trà Sữa Đường Đen', topColor: '#fef3c7', bottomColor: '#78350f', price: 25 },
-  { id: 'berry_mint_soda', name: 'Soda Việt Quất Hai Tầng', topColor: '#38bdf8', bottomColor: '#4f46e5', price: 24 },
-  { id: 'kumquat_honey', name: 'Trà Tắc Mật Ong', topColor: '#fde047', bottomColor: '#ca8a04', price: 20 }
+  { id: 'peach_tea', name: 'Trà đào cam sả', topColor: '#fb923c', bottomColor: '#c2410c', price: 22 },
+  { id: 'brown_sugar_milk', name: 'Trà sữa đường đen', topColor: '#fef3c7', bottomColor: '#78350f', price: 25 },
+  { id: 'berry_mint_soda', name: 'Soda việt quất', topColor: '#38bdf8', bottomColor: '#4f46e5', price: 24 },
+  { id: 'kumquat_honey', name: 'Trà tắc mật ong', topColor: '#fde047', bottomColor: '#ca8a04', price: 20 }
 ];
 
 export const DRINK_TOPPINGS: readonly { id: DrinkToppingId; name: string; color: string; price: number }[] = [
-  { id: 'peach_slices', name: 'Đào Miếng Vàng', color: '#fb923c', price: 7 },
-  { id: 'boba_pearls', name: 'Trân Châu Đen', color: '#292524', price: 8 },
-  { id: 'coconut_jelly', name: 'Thạch Dừa Giòn', color: '#f8fafc', price: 6 }
+  { id: 'peach_slices', name: 'Đào miếng', color: '#fb923c', price: 7 },
+  { id: 'boba_pearls', name: 'Trân châu', color: '#292524', price: 8 },
+  { id: 'coconut_jelly', name: 'Thạch dừa', color: '#f8fafc', price: 6 }
 ];
 
 export interface CustomerOrderSummaryItem {

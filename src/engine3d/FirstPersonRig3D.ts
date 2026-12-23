@@ -19,10 +19,10 @@ export class FirstPersonRig3D {
   private swingT = 0;
 
   constructor(camera: THREE.PerspectiveCamera, scene: THREE.Scene, pbr: BistroPBRBundle) {
-    // 1. Khay gỗ sơn mài gắn tầm mắt góc nhìn thứ nhất (giữ 3 child đầu làm đế & viền)
+    // 1. Khay gỗ sơn mài gắn tầm mắt góc nhìn thứ nhất (giữ 3 child đầu làm đế & viền, kéo gọn tránh cắm quầy)
     this.trayGroup = new THREE.Group();
-    this.trayGroup.position.set(0, -0.78, -0.78);
-    this.trayGroup.scale.setScalar(0.72);
+    this.trayGroup.position.set(0, -0.68, -0.62);
+    this.trayGroup.scale.setScalar(0.62);
     const fpBase = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.045, 0.46), pbr.tableWoodMat);
     const fpRimF = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.075, 0.035), pbr.darkTimberMat);
     fpRimF.position.set(0, 0.02, 0.23);
