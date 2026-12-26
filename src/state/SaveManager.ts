@@ -74,7 +74,10 @@ export function computeSaveChecksum(data: Omit<SaveDataV1, 'checksum'>): number 
     .map((k) => `${k}:${data.talkLog[k] ?? ''}`)
     .join(',');
   const diaryStr = (data.diary || [])
-    .map((entry) => `${entry.night}:${entry.dish}:${entry.mood}:${entry.note}`)
+    .map((entry) => {
+      const visits = (entry.v || []).map((v) => `${v.g},${v.q},${v.d},${v.t}`).join('.');
+      return `${entry.n}:${entry.w}:${entry.c}:${entry.tip}:${entry.l}:${entry.me}:${visits}`;
+    })
     .join(';');
   const payload =
     `${data.version}|${data.coins}|${data.xp}|${data.level}|${data.nightNumber}|${data.totalServed}|${data.perfectServed}|${data.bestShiftCoins}|${data.bestStreak}|${data.helperLevel}|${data.endlessBestServed}|${data.endlessBestCoins}|${data.alleyFeastActiveNight}|` +
