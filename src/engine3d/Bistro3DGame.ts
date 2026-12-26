@@ -170,6 +170,7 @@ export class Bistro3DGame {
   private catPetCooldown = 0;
   private catPatienceBuffCooldown = 0;
   private ambientSteamClock = 0;
+  private pausedFrameRendered = false;
 
   private activeCounterStation: StationId | null = null;
   private dismissedFpsCounterStation: StationId | null = null;
@@ -859,6 +860,7 @@ export class Bistro3DGame {
   }
 
   public applyPerformanceSettings(save: SaveDataV1): void {
+    this.pausedFrameRendered = false;
     const prevShadows = this.renderer.shadowMap.enabled;
     const dpr = Math.min(window.devicePixelRatio || 1, save.dprCap);
     this.renderer.setPixelRatio(dpr);
@@ -1079,6 +1081,7 @@ export class Bistro3DGame {
     if (this.usePostFx && this.composer) {
       this.composer.setSize(w, h);
     }
+    this.pausedFrameRendered = false;
   }
 
   private facePointInFirstPerson(tx: number, tz: number): void {
@@ -1797,6 +1800,7 @@ export class Bistro3DGame {
     const paused = this.callbacks.isPaused();
 
     if (!paused) {
+      this.pausedFrameRendered = false;
       this.fpsSamples += 1;
       this.fpsClockSec += rawDt;
       if (this.fpsClockSec >= 0.5) {
@@ -1841,6 +1845,7 @@ export class Bistro3DGame {
 
       if (this.talkTable) {
         this.updateTalkScene(dt, save);
+        this.updateEnvironmentAndFx(dt, save);
       } else {
       this.chefWorkPose = 'idle';
       this.updateChefMovement(dt);
@@ -1859,10 +1864,13 @@ export class Bistro3DGame {
       }
     }
 
-    if (this.usePostFx && this.composer) {
-      this.composer.render();
-    } else {
-      this.renderer.render(this.scene, this.camera);
+    if (!paused || !this.pausedFrameRendered) {
+      if (this.usePostFx && this.composer) {
+        this.composer.render();
+      } else {
+        this.renderer.render(this.scene, this.camera);
+      }
+      if (paused) this.pausedFrameRendered = true;
     }
     if (!paused && nowMs >= this.overlayDueMs) {
       this.overlayDueMs = nowMs + (save.perfPreset === 'low' ? 58 : 32);

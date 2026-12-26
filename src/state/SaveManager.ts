@@ -48,7 +48,7 @@ export function computeV14SaveChecksum(data: Omit<SaveDataV1, 'checksum'>): numb
   return hash >>> 0;
 }
 
-export function computeSaveChecksum(data: Omit<SaveDataV1, 'checksum'>): number {
+export function computeV15SaveChecksum(data: Omit<SaveDataV1, 'checksum'>): number {
   const visitsStr = Object.keys(data.customerVisits)
     .sort()
     .map((k) => `${k}:${data.customerVisits[k] ?? 0}`)
@@ -56,6 +56,29 @@ export function computeSaveChecksum(data: Omit<SaveDataV1, 'checksum'>): number 
   const payload =
     `${data.version}|${data.coins}|${data.xp}|${data.level}|${data.nightNumber}|${data.totalServed}|${data.perfectServed}|${data.bestShiftCoins}|${data.bestStreak}|${data.helperLevel}|${data.endlessBestServed}|${data.endlessBestCoins}|${data.alleyFeastActiveNight}|` +
     `${data.ownedUpgrades.slice().sort().join(',')}|${data.unlockedAchievements.slice().sort().join(',')}|${visitsStr}`;
+  let hash = 2166136261;
+  for (let i = 0; i < payload.length; i++) {
+    hash ^= payload.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+export function computeSaveChecksum(data: Omit<SaveDataV1, 'checksum'>): number {
+  const visitsStr = Object.keys(data.customerVisits)
+    .sort()
+    .map((k) => `${k}:${data.customerVisits[k] ?? 0}`)
+    .join(',');
+  const talkStr = Object.keys(data.talkLog || {})
+    .sort()
+    .map((k) => `${k}:${data.talkLog[k] ?? ''}`)
+    .join(',');
+  const diaryStr = (data.diary || [])
+    .map((entry) => `${entry.night}:${entry.dish}:${entry.mood}:${entry.note}`)
+    .join(';');
+  const payload =
+    `${data.version}|${data.coins}|${data.xp}|${data.level}|${data.nightNumber}|${data.totalServed}|${data.perfectServed}|${data.bestShiftCoins}|${data.bestStreak}|${data.helperLevel}|${data.endlessBestServed}|${data.endlessBestCoins}|${data.alleyFeastActiveNight}|` +
+    `${data.ownedUpgrades.slice().sort().join(',')}|${data.unlockedAchievements.slice().sort().join(',')}|${visitsStr}|${talkStr}|${diaryStr}`;
   let hash = 2166136261;
   for (let i = 0; i < payload.length; i++) {
     hash ^= payload.charCodeAt(i);
@@ -342,9 +365,15 @@ export function verifySaveJsonString(jsonStr: string | null): SaveDataV1 | null 
       };
       const storedSum = rec['checksum'] >>> 0;
       const expected = computeSaveChecksum(candidateBase);
+      const expectedV15 = computeV15SaveChecksum(candidateBase);
       const expectedV14 = computeV14SaveChecksum(candidateBase);
       const expectedLegacy = computeLegacySaveChecksum(candidateBase);
-      if (storedSum !== expected && storedSum !== expectedV14 && storedSum !== expectedLegacy) {
+      if (
+        storedSum !== expected &&
+        storedSum !== expectedV15 &&
+        storedSum !== expectedV14 &&
+        storedSum !== expectedLegacy
+      ) {
         return null;
       }
     } else {
@@ -460,7 +489,9 @@ export class SaveManager {
       try {
         const payload = JSON.stringify(clean);
         this.storage.setItem(SAVE_STORAGE_KEY, payload);
-        this.storage.setItem(SAVE_BACKUP_KEY, payload);
+        if (this.safeGetItem(SAVE_STORAGE_KEY) === payload) {
+          this.storage.setItem(SAVE_BACKUP_KEY, payload);
+        }
       } catch {
         // Bỏ qua nếu trình duyệt khóa chế độ ẩn danh chặt
       }
